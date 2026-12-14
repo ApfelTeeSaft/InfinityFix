@@ -113,11 +113,12 @@ class Tests(unittest.TestCase):
             self.front = m.Reader(z.read(m.FRONT)).parse()
 
     def env(self, enabled=True):
-        values = {1: 60, 2: 0, 3: -1, 4: 0, 5: 0}
+        values = {cat: choices[0][0] for cat, _, choices in m.OPTIONS}
+        values[1] = 60
         calls = []
 
         def get(i):
-            if enabled and m.MAGIC - 5 <= i <= m.MAGIC:
+            if enabled and m.MAGIC - 11 <= i <= m.MAGIC:
                 return (values.get(m.MAGIC - i, 1), m.MAGIC)
             if i < 0:
                 return (0, 0)
@@ -128,8 +129,9 @@ class Tests(unittest.TestCase):
 
         def apply(w, h):
             calls.append((w, h))
-            if enabled and m.MAGIC - 5 <= w < m.MAGIC:
-                values[m.MAGIC - w] = h
+            if enabled and m.MAGIC - 11 <= w < m.MAGIC:
+                if m.MAGIC - w != 8:
+                    values[m.MAGIC - w] = h
                 return True
             return False
 
@@ -199,13 +201,12 @@ class Tests(unittest.TestCase):
             self.assertTrue(s['movieLoaded'])
             for v, label in choices:
                 run(self.res['p'][12], env, s, label)
-                self.assertEqual(values[cat], v)
+                expected = 0 if cat == 8 else v
+                self.assertEqual(values[cat], expected)
                 self.assertEqual(calls[-2], (m.MAGIC - cat, v))
                 self.assertEqual(calls[-1], ('_root.Rebuild', label))
-                self.assertEqual(run(self.res['p'][15], env, s, label), (True,))
                 for other, other_label in choices:
-                    if other != v:
-                        self.assertEqual(run(self.res['p'][15], env, s, other_label), (False,))
+                    self.assertEqual(run(self.res['p'][15], env, s, other_label), (other == expected,))
             before = list(calls)
             run(self.res['p'][12], env, s, '1920 x 1080')
             self.assertEqual(calls, before)

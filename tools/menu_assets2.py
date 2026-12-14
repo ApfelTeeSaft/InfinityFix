@@ -234,7 +234,9 @@ def recognized(current, original, patched):
         with zipfile.ZipFile(io.BytesIO(current)) as c, zipfile.ZipFile(io.BytesIO(patched)) as n:
             if c.namelist() != n.namelist() or c.comment != n.comment:
                 return False
-            if any((c.read(name) != n.read(name) for name in c.namelist() if name != ABOUT)):
+            if any(c.read(name) != n.read(name) for name in c.namelist() if name not in (ABOUT, VIDEO)):
+                return False
+            if c.read(VIDEO) != n.read(VIDEO) and m.sha(c.read(VIDEO)) != '1806ce6b62970bbb20345c5cc76e926cde4cc9fd6eb2dea31623d4ed2a17b623':
                 return False
             for v in re.findall(rb'\nInfinityFix ([0-9.]{5,32})\nMade by ApfelTeeSaft\x00', c.read(ABOUT)):
                 with zipfile.ZipFile(io.BytesIO(original)) as o:

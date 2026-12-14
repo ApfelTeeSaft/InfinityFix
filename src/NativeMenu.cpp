@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "NativeMenu.h"
+#include "QualityOfLife.h"
 #include <cstdint>
 #include <atomic>
 #include <cstring>
@@ -48,7 +49,7 @@ int current(int cat)
     case 1:
     {
         int v = static_cast<int>(GetPrivateProfileIntW(L"Graphics", L"FPSLimit", 0, ini.c_str()));
-        return v == 30 || v == 60 || v == 120 ? v : 0;
+        return v == 30 || v == 60 || v == 120 || v == 144 || v == 165 || v == 240 ? v : 0;
     }
     case 2:
         return findValue(L"Graphics", L"WindowMode", windows, static_cast<int>(std::size(windows)));
@@ -59,6 +60,24 @@ int current(int cat)
     }
     case 5:
         return findValue(L"Controllers", L"Backend", backends, static_cast<int>(std::size(backends)));
+    case 6:
+    {
+        int v = static_cast<int>(GetPrivateProfileIntW(L"Graphics", L"BackgroundFPS", 0, ini.c_str()));
+        return v == 15 || v == 30 || v == 60 ? v : 0;
+    }
+    case 8:
+        return 0;
+    case 9:
+        return GetPrivateProfileIntW(L"Graphics", L"SkipStartupLogos", 0, ini.c_str()) != 0;
+    case 10:
+    {
+        int v = static_cast<int>(GetPrivateProfileIntW(L"Graphics", L"Anisotropy", 0, ini.c_str()));
+        return v == 2 || v == 4 || v == 8 || v == 16 ? v : 0;
+    }
+    case 11:
+        return GetPrivateProfileIntW(L"Graphics", L"MuteUnfocused", 0, ini.c_str()) != 0;
+    case 7:
+        return GetPrivateProfileIntW(L"Graphics", L"FPSCounter", 0, ini.c_str()) != 0;
     default:
         return 1;
     }
@@ -73,7 +92,7 @@ bool save(int cat, int val)
     switch (cat)
     {
     case 1:
-        if (val != 0 && val != 30 && val != 60 && val != 120)
+        if (val != 0 && val != 30 && val != 60 && val != 120 && val != 144 && val != 165 && val != 240)
             return false;
         key = L"FPSLimit";
         break;
@@ -95,6 +114,35 @@ bool save(int cat, int val)
         key = L"Backend";
         value = backends[val];
         break;
+    case 6:
+        if (val != 0 && val != 15 && val != 30 && val != 60)
+            return false;
+        key = L"BackgroundFPS";
+        break;
+    case 9:
+        if (val != 0 && val != 1)
+            return false;
+        key = L"SkipStartupLogos";
+        break;
+    case 10:
+        if (val != 0 && val != 2 && val != 4 && val != 8 && val != 16)
+            return false;
+        key = L"Anisotropy";
+        break;
+    case 11:
+        if (val != 0 && val != 1)
+            return false;
+        key = L"MuteUnfocused";
+        break;
+    case 8:
+        if (val == 1)
+            QualityOfLife::OpenExporter();
+        return val == 0 || val == 1;
+    case 7:
+        if (val != 0 && val != 1)
+            return false;
+        key = L"FPSCounter";
+        break;
     default:
         return false;
     }
@@ -109,7 +157,7 @@ bool save(int cat, int val)
 int __fastcall get(void *self, void *, void *L)
 {
     int i = integer(L, 1);
-    if (i <= magic && i >= magic - 5)
+    if (i <= magic && i >= magic - 11)
     {
         if (i == magic && !handshakeLogged.exchange(true))
             log("Native menu script handshake confirmed");
@@ -123,11 +171,12 @@ int __fastcall get(void *self, void *, void *L)
 int __fastcall apply(void *self, void *, void *L)
 {
     int w = integer(L, 1);
-    if (w < magic && w >= magic - 5)
+    if (w < magic && w >= magic - 11)
     {
         int val = integer(L, 2);
         bool ok = save(magic - w, val);
-        log(ok ? "Native menu: setting saved (restart required)" : "Native menu: failed to save setting");
+        if (magic - w != 8)
+            log(ok ? "Native menu: setting saved (restart required)" : "Native menu: failed to save setting");
         boolean(L, ok ? 1 : 0);
         return 1;
     }
@@ -137,7 +186,7 @@ int __fastcall apply(void *self, void *, void *L)
 int __fastcall get2(void *self, void *, void *L)
 {
     int i = integer(L, 1);
-    if (i < magic && i >= magic - 5)
+    if (i < magic && i >= magic - 11)
     {
         pushInt(L, current(magic - i));
         return 1;
@@ -148,10 +197,11 @@ int __fastcall get2(void *self, void *, void *L)
 int __fastcall apply2(void *self, void *, void *L)
 {
     int w = integer(L, 1);
-    if (w < magic && w >= magic - 5)
+    if (w < magic && w >= magic - 11)
     {
         bool ok = save(magic - w, integer(L, 2));
-        log(ok ? "Native menu: setting saved (restart required)" : "Native menu: failed to save setting");
+        if (magic - w != 8)
+            log(ok ? "Native menu: setting saved (restart required)" : "Native menu: failed to save setting");
         return 0;
     }
     return originalApply(self, L);

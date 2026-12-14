@@ -41,12 +41,21 @@ class Tests(unittest.TestCase):
         def sort(t, less):
             t.sort(key=functools.cmp_to_key(lambda a, b: -1 if less(a, b)[0] else 1 if less(b, a)[0] else 0))
 
+        exports = []
+
+        def apply(a, value):
+            cat = m.MAGIC - int(a)
+            if cat == 8:
+                if value == 1:
+                    exports.append(value)
+            else:
+                values[cat] = value
+
         env = {
             'tonumber': lambda x: int(x),
             'Settings_GetNumResolutions': lambda *args: (len(res), m.MAGIC) if args else len(res),
             'Settings_GetResolutionWidth': lambda i: values[m.MAGIC - int(i)] if i < m.MAGIC else res[int(i)][0],
-            'Settings_GetResolutionHeight': lambda i: res[int(i)][1], 'Settings_SetResolution': lambda a,
-            b: values.__setitem__(m.MAGIC - int(a), b), 'table': {'sort': sort}
+            'Settings_GetResolutionHeight': lambda i: res[int(i)][1], 'Settings_SetResolution': apply, 'table': {'sort': sort}
         }
         self.assertEqual(run(p['p'][2]['p'][-1], env)[0], [2, 1, 3, 0, 4])
         env.update({
@@ -66,6 +75,12 @@ class Tests(unittest.TestCase):
             )
         for cat, id, title, choices in m2.ROWS:
             screen = {'listData': [{'id': id}]}
+            if cat == 8:
+                self.assertEqual(run(p['p'][9], env, screen, '1', 'enumValue'), ('Ready',))
+                run(p['p'][10], env, screen, '1', 'RIGHT')
+                self.assertEqual(exports, [1])
+                self.assertEqual(values[cat], 0)
+                continue
             for i, (val, label) in enumerate(choices):
                 values[cat] = val
                 self.assertEqual(run(p['p'][9], env, screen, '1', 'enumValue'), (label,))

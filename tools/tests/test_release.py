@@ -143,7 +143,8 @@ class Tests(unittest.TestCase):
                 names = set(z.namelist())
                 self.assertTrue({
                     'setup.bat', 'VERSION', 'README.md', 'tools/setup.py', 'tools/runtime/InfinityFix.dll',
-                    'tools/runtime/SDL2.dll', 'tools/runtime/SDL-LICENSE.txt', 'docs/LICENSE-ICONS.txt'
+                    'tools/runtime/SDL2.dll', 'tools/runtime/SDL-LICENSE.txt', 'docs/LICENSE-ICONS.txt',
+                    'tools/save_backups.py'
                 } <= names)
                 self.assertFalse(any((n.startswith(('tools/ci/', 'tools/tests/', 'src/')) for n in names)))
                 self.assertNotIn('setup.py', names)

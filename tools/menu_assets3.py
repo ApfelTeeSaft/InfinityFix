@@ -78,7 +78,9 @@ def recognized(current, original, patched):
         o = archive3.Archive(original)
         if c.namelist() != n.namelist() or [h for h, _ in c.table] != [h for h, _ in n.table]:
             return False
-        if any((c.read(name) != n.read(name) for name in c.namelist() if name != ABOUT)):
+        if any(c.read(name) != n.read(name) for name in c.namelist() if name not in (ABOUT, VIDEO)):
+            return False
+        if c.read(VIDEO) != n.read(VIDEO) and m.sha(c.read(VIDEO)) != 'f23bb178f6928ada7c1e89afb4e6ac55d2830be001251b90213fb95ce2b1cbb1':
             return False
         for v in re.findall(rb'InfinityFix ([0-9.]{5,32})\nMade by ApfelTeeSaft\x00', c.read(ABOUT)):
             if c.read(ABOUT) == patch_about(o.read(ABOUT), v.decode('ascii')):

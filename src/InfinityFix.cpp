@@ -3,6 +3,8 @@
 #include <windows.h>
 #include "Controllers.h"
 #include "NativeMenu.h"
+#include "QualityOfLife.h"
+#include <shellapi.h>
 #include <d3d9.h>
 #include <d3d11.h>
 #include <dxgi.h>
@@ -41,7 +43,9 @@ enum class Window
 struct Settings
 {
     bool expand = true, dpi = false;
-    int fps = 0, vsync = -1;
+    int fps = 0, vsync = -1, backgroundFPS = 0;
+    int monitor = 0, refresh = 0, anisotropy = 0;
+    bool counter = false, skipLogos = false;
     U32 width = 0, height = 0;
     Window window = Window::Native;
 } cfg;
@@ -86,8 +90,18 @@ void readConfig()
     cfg.expand = readInt(L"ExpandResolutions", 1) != 0;
     cfg.dpi = readInt(L"DPIAware", 0) != 0;
     cfg.fps = readInt(L"FPSLimit", 0);
-    if (cfg.fps != 30 && cfg.fps != 60 && cfg.fps != 120)
+    if (cfg.fps != 30 && cfg.fps != 60 && cfg.fps != 120 && cfg.fps != 144 && cfg.fps != 165 && cfg.fps != 240)
         cfg.fps = 0;
+    cfg.backgroundFPS = readInt(L"BackgroundFPS", 0);
+    if (cfg.backgroundFPS != 15 && cfg.backgroundFPS != 30 && cfg.backgroundFPS != 60)
+        cfg.backgroundFPS = 0;
+    cfg.counter = readInt(L"FPSCounter", 0) != 0;
+    cfg.skipLogos = readInt(L"SkipStartupLogos", 0) != 0;
+    cfg.monitor = std::clamp(readInt(L"Monitor", 0), 0, 32);
+    cfg.refresh = std::clamp(readInt(L"RefreshRate", 0), 0, 480);
+    cfg.anisotropy = readInt(L"Anisotropy", 0);
+    if (cfg.anisotropy != 2 && cfg.anisotropy != 4 && cfg.anisotropy != 8 && cfg.anisotropy != 16)
+        cfg.anisotropy = 0;
     cfg.vsync = readInt(L"VSync", -1);
     if (cfg.vsync != 0 && cfg.vsync != 1)
         cfg.vsync = -1;
@@ -128,6 +142,85 @@ U32 read32(U32 rva)
 bool write32(U32 rva, U32 value)
 {
     return writeMemory(base + rva, &value, 4);
+}
+
+struct LogoCase
+{
+    U32 entry;
+    U32 next;
+    U32 logo;
+    U32 constant;
+    BYTE nameOffset;
+    BYTE nameOpcode;
+};
+
+void skipStartupLogos(int edition)
+{
+    if (!cfg.skipLogos)
+        return;
+    constexpr LogoCase game1[] = {
+        {0xadc654, 0xadc69a, 0x105b23c, 0, 0, 0xb8},
+        {0xadc65e, 0xadc69a, 0x105b22c, 0, 0, 0xb8},
+        {0xadc668, 0xadc69a, 0x105b224, 0xe806e8, 8, 0xb8}
+    };
+    constexpr LogoCase game2[] = {
+        {0xc8de21, 0xc8de5c, 0x12ff8b8, 0, 0, 0xb8},
+        {0xc8de28, 0xc8de5c, 0x12ff8a8, 0, 0, 0xb8},
+        {0xc8de2f, 0xc8de5c, 0x12ff89c, 0, 0, 0xb8}
+    };
+    constexpr LogoCase game3[] = {
+        {0xf8d6dd, 0xf8d789, 0x19a67a8, 0x1724124, 12, 0xbe},
+        {0xf8d6f0, 0xf8d789, 0x19a67a0, 0x17245b0, 12, 0xbe},
+        {0xf8d703, 0xf8d789, 0x19a6790, 0x1724124, 12, 0xbe},
+        {0xf8d73c, 0xf8d789, 0x19a675c, 0x1724124, 12, 0xbe},
+        {0xf8d74f, 0xf8d789, 0x19a674c, 0x1724124, 12, 0xbe}
+    };
+    const LogoCase *cases = edition == 1 ? game1 : edition == 2 ? game2 : game3;
+    const size_t count = edition == 1 ? std::size(game1) : edition == 2 ? std::size(game2) : std::size(game3);
+    const U32 image = reinterpret_cast<U32>(base);
+    constexpr BYTE movss[] = {0xf3, 0x0f, 0x10, 0x05};
+    const BYTE next1[] = {0xf3, 0x0f, 0x10, 0x0d};
+    const BYTE next2[] = {0x46, 0x83, 0xfe, 0x03};
+    const BYTE next3[] = {0x8d, 0x4c, 0x24, 0x10};
+    const BYTE *continuation = edition == 1 ? next1 : edition == 2 ? next2 : next3;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto &c = cases[i];
+        const U32 name = c.entry + c.nameOffset;
+        if (base[name] != c.nameOpcode || read32(name + 1) != image + c.logo ||
+            (c.constant && (std::memcmp(base + c.entry, movss, sizeof(movss)) ||
+                            read32(c.entry + 4) != image + c.constant)) ||
+            std::memcmp(base + c.next, continuation, 4))
+        {
+            log("Startup logo patch skipped: unexpected instruction");
+            return;
+        }
+    }
+    std::array<std::array<BYTE, 8>, 5> previous{};
+    size_t done = 0;
+    for (; done < count; ++done)
+    {
+        const auto &c = cases[done];
+        const size_t length = c.constant ? 8 : 5;
+        std::memcpy(previous[done].data(), base + c.entry, length);
+        BYTE jump[] = {0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+        const U32 displacement = c.next - c.entry - 5;
+        std::memcpy(jump + 1, &displacement, sizeof(displacement));
+        if (!writeMemory(base + c.entry, jump, length))
+            break;
+    }
+    if (done != count)
+    {
+        while (done)
+        {
+            --done;
+            const auto &c = cases[done];
+            writeMemory(base + c.entry, previous[done].data(), c.constant ? 8 : 5);
+        }
+        log("Startup logo patch rolled back");
+        return;
+    }
+    log("Startup logo playback skipped");
 }
 
 constexpr U32 tableRva = 0x1193ebc, countRva = 0x1193a88;
@@ -268,10 +361,47 @@ bool hook(void *object, size_t idx, void *replacement)
 
 #define HOOK(obj, idx, fn) hook(obj, idx, reinterpret_cast<void *>(fn))
 
+BOOL CALLBACK collectMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM data)
+{
+    reinterpret_cast<std::vector<HMONITOR> *>(data)->push_back(monitor);
+    return TRUE;
+}
+
 HMONITOR nearest(HWND wnd)
 {
     return MonitorFromWindow(wnd, MONITOR_DEFAULTTOPRIMARY);
 }
+
+HMONITOR selectedMonitor(HMONITOR fallback)
+{
+    if (!cfg.monitor || (cfg.window != Window::Windowed && cfg.window != Window::Borderless))
+        return fallback;
+    std::vector<HMONITOR> monitors;
+    EnumDisplayMonitors(nullptr, nullptr, collectMonitor, reinterpret_cast<LPARAM>(&monitors));
+    const size_t index = static_cast<size_t>(cfg.monitor - 1);
+    return index < monitors.size() ? monitors[index] : fallback;
+}
+
+bool validRefresh(HMONITOR monitor, UINT width, UINT height, UINT refresh)
+{
+    if (!refresh)
+        return false;
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, reinterpret_cast<MONITORINFO *>(&info)))
+        return false;
+    for (DWORD i = 0;; ++i)
+    {
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (!EnumDisplaySettingsW(info.szDevice, i, &mode))
+            return false;
+        if (mode.dmPelsWidth == width && mode.dmPelsHeight == height && mode.dmDisplayFrequency == refresh &&
+            mode.dmBitsPerPel >= 24)
+            return true;
+    }
+}
+
 
 RECT monitorRect(HMONITOR mon, bool work = false)
 {
@@ -345,6 +475,11 @@ bool overrideParams(D3DPRESENT_PARAMETERS &p, HMONITOR mon, D3DFORMAT desktop)
         }
         changed = true;
     }
+    if (!p.Windowed && validRefresh(mon, p.BackBufferWidth, p.BackBufferHeight, cfg.refresh))
+    {
+        p.FullScreen_RefreshRateInHz = static_cast<UINT>(cfg.refresh);
+        changed = true;
+    }
     if (cfg.vsync != -1)
     {
         p.PresentationInterval = cfg.vsync ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
@@ -391,15 +526,38 @@ D3DFORMAT deviceFormat(IDirect3DDevice9 *d)
 
 thread_local int depth = 0;
 thread_local LARGE_INTEGER last{};
+thread_local int lastCap = 0;
+HWND gameWindow = nullptr;
 
-void pace()
+bool focused()
 {
-    if (!cfg.fps)
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId() && (!gameWindow || !IsIconic(gameWindow));
+}
+
+void setGameWindow(HWND window)
+{
+    if (window)
+        gameWindow = window;
+}
+
+void pace(bool foreground)
+{
+    int cap = cfg.fps;
+    if (!foreground && cfg.backgroundFPS)
+        cap = cap ? std::min(cap, cfg.backgroundFPS) : cfg.backgroundFPS;
+    if (cap != lastCap)
+    {
+        last = {};
+        lastCap = cap;
+    }
+    if (!cap)
         return;
     LARGE_INTEGER freq{}, now{};
     if (!QueryPerformanceFrequency(&freq) || !QueryPerformanceCounter(&now))
         return;
-    LONGLONG period = freq.QuadPart / cfg.fps;
+    LONGLONG period = freq.QuadPart / cap;
     if (last.QuadPart)
     {
         LONGLONG target = last.QuadPart + period;
@@ -423,7 +581,11 @@ struct PresentGuard
     PresentGuard() : outer(depth++ == 0)
     {
         if (outer)
-            pace();
+        {
+            const bool foreground = focused();
+            QualityOfLife::Tick(gameWindow, foreground);
+            pace(foreground);
+        }
     }
 
     ~PresentGuard()
@@ -437,10 +599,38 @@ struct PresentGuard
             return;
         static thread_local ULONGLONG start = 0;
         static thread_local unsigned frames = 0;
+        static thread_local ULONGLONG titleStart = 0;
+        static thread_local unsigned titleFrames = 0;
+        static std::wstring originalTitle;
+        static HWND titleWindow = nullptr;
         auto now = GetTickCount64();
         if (!start)
             start = now;
         ++frames;
+        if (cfg.counter && gameWindow && IsWindow(gameWindow))
+        {
+            if (titleWindow != gameWindow)
+            {
+                wchar_t text[512]{};
+                GetWindowTextW(gameWindow, text, 512);
+                originalTitle = text[0] ? text : L"Disney Infinity";
+                titleWindow = gameWindow;
+                titleStart = now;
+                titleFrames = 0;
+            }
+            ++titleFrames;
+            if (now - titleStart >= 1000)
+            {
+                wchar_t suffix[64]{};
+                _snwprintf_s(suffix, 64, _TRUNCATE, L" | %.1f FPS", 1000.0 * titleFrames / (now - titleStart));
+                const std::wstring title = originalTitle + suffix;
+                DWORD_PTR result = 0;
+                SendMessageTimeoutW(gameWindow, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(title.c_str()),
+                                    SMTO_ABORTIFHUNG, 50, &result);
+                titleStart = now;
+                titleFrames = 0;
+            }
+        }
         if (now - start >= 5000)
         {
             char msg[128];
@@ -491,7 +681,8 @@ HRESULT WINAPI onReset(IDirect3DDevice9 *d, D3DPRESENT_PARAMETERS *pp)
     D3DDEVICE_CREATION_PARAMETERS cp{};
     d->GetCreationParameters(&cp);
     HWND w = p.hDeviceWindow ? p.hDeviceWindow : cp.hFocusWindow;
-    auto mon = nearest(w);
+    setGameWindow(w);
+    auto mon = selectedMonitor(nearest(w));
     if (!overrideParams(p, mon, deviceFormat(d)))
         return f(d, pp);
     auto hr = f(d, &p);
@@ -518,7 +709,8 @@ HRESULT WINAPI onResetEx(IDirect3DDevice9Ex *d, D3DPRESENT_PARAMETERS *pp, D3DDI
     D3DDEVICE_CREATION_PARAMETERS cp{};
     d->GetCreationParameters(&cp);
     HWND w = p.hDeviceWindow ? p.hDeviceWindow : cp.hFocusWindow;
-    auto mon = nearest(w);
+    setGameWindow(w);
+    auto mon = selectedMonitor(nearest(w));
     if (!overrideParams(p, mon, deviceFormat(d)))
         return f(d, pp, old);
     auto m = exMode(p, old);
@@ -535,12 +727,37 @@ HRESULT WINAPI onResetEx(IDirect3DDevice9Ex *d, D3DPRESENT_PARAMETERS *pp, D3DDI
     return hr;
 }
 
+using Sampler9 = HRESULT(WINAPI *)(IDirect3DDevice9 *, DWORD, D3DSAMPLERSTATETYPE, DWORD);
+
+HRESULT WINAPI onSampler9(IDirect3DDevice9 *device, DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
+{
+    auto f = original<Sampler9>(device, 69);
+    if (!f)
+        return D3DERR_INVALIDCALL;
+    D3DCAPS9 caps{};
+    if (cfg.anisotropy && SUCCEEDED(device->GetDeviceCaps(&caps)) && caps.MaxAnisotropy > 1)
+    {
+        const DWORD level = std::min<DWORD>(caps.MaxAnisotropy, static_cast<DWORD>(cfg.anisotropy));
+        if (type == D3DSAMP_MAXANISOTROPY)
+            value = level;
+        else if (type == D3DSAMP_MINFILTER && value == D3DTEXF_LINEAR &&
+                 (caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC))
+        {
+            if (SUCCEEDED(f(device, sampler, D3DSAMP_MAXANISOTROPY, level)))
+                value = D3DTEXF_ANISOTROPIC;
+        }
+    }
+    return f(device, sampler, type, value);
+}
+
 void hookDevice(IDirect3DDevice9 *d)
 {
     if (!d)
         return;
     HOOK(d, 16, onReset);
     HOOK(d, 17, onPresent);
+    if (cfg.anisotropy)
+        HOOK(d, 69, onSampler9);
 }
 
 void hookDeviceEx(IDirect3DDevice9Ex *d)
@@ -566,6 +783,7 @@ HRESULT WINAPI onCreate(IDirect3D9 *d, UINT a, D3DDEVTYPE t, HWND w, DWORD flags
     auto mon = d->GetAdapterMonitor(a);
     if (!mon)
         mon = nearest(wnd);
+    mon = selectedMonitor(mon);
     bool changed = overrideParams(p, mon, format(d, a));
     auto hr = changed ? f(d, a, t, w, flags, &p, out) : f(d, a, t, w, flags, pp, out);
     if (changed && FAILED(hr))
@@ -581,6 +799,7 @@ HRESULT WINAPI onCreate(IDirect3D9 *d, UINT a, D3DDEVTYPE t, HWND w, DWORD flags
             *pp = p;
             adjustWindow(wnd, mon, p);
         }
+        setGameWindow(wnd);
         logMode("CreateDevice", *pp);
         hookDevice(*out);
     }
@@ -601,6 +820,7 @@ HRESULT WINAPI onCreateEx(IDirect3D9Ex *d, UINT a, D3DDEVTYPE t, HWND w, DWORD f
     auto mon = d->GetAdapterMonitor(a);
     if (!mon)
         mon = nearest(wnd);
+    mon = selectedMonitor(mon);
     bool changed = overrideParams(p, mon, format(d, a));
     auto m = exMode(p, old);
     auto hr = changed ? f(d, a, t, w, flags, &p, p.Windowed ? nullptr : &m, out)
@@ -618,6 +838,7 @@ HRESULT WINAPI onCreateEx(IDirect3D9Ex *d, UINT a, D3DDEVTYPE t, HWND w, DWORD f
             *pp = p;
             adjustWindow(wnd, mon, p);
         }
+        setGameWindow(wnd);
         logMode("CreateDeviceEx", *pp);
         hookDeviceEx(*out);
     }
@@ -692,6 +913,22 @@ HRESULT WINAPI onPresent11(IDXGISwapChain *sc, UINT interval, UINT flags)
     return hr;
 }
 
+using Sampler11 = HRESULT(WINAPI *)(ID3D11Device *, const D3D11_SAMPLER_DESC *, ID3D11SamplerState **);
+
+HRESULT WINAPI onSampler11(ID3D11Device *device, const D3D11_SAMPLER_DESC *desc, ID3D11SamplerState **out)
+{
+    auto f = original<Sampler11>(device, 23);
+    if (!f)
+        return E_FAIL;
+    if (!desc || !cfg.anisotropy || desc->Filter != D3D11_FILTER_MIN_MAG_MIP_LINEAR)
+        return f(device, desc, out);
+    auto changed = *desc;
+    changed.Filter = D3D11_FILTER_ANISOTROPIC;
+    changed.MaxAnisotropy = static_cast<UINT>(cfg.anisotropy);
+    auto hr = f(device, &changed, out);
+    return FAILED(hr) ? f(device, desc, out) : hr;
+}
+
 using Fullscreen11 = HRESULT(WINAPI *)(IDXGISwapChain *, BOOL, IDXGIOutput *);
 
 HRESULT WINAPI onFullscreen11(IDXGISwapChain *sc, BOOL fullscreen, IDXGIOutput *output)
@@ -736,12 +973,17 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
         d.BufferDesc.RefreshRate = {0, 0};
         changed = true;
     }
-    auto mon = nearest(d.OutputWindow);
+    auto mon = selectedMonitor(nearest(d.OutputWindow));
     if (cfg.window == Window::Borderless)
     {
         auto r = monitorRect(mon);
         d.BufferDesc.Width = r.right - r.left;
         d.BufferDesc.Height = r.bottom - r.top;
+    }
+    if (!d.Windowed && validRefresh(mon, d.BufferDesc.Width, d.BufferDesc.Height, cfg.refresh))
+    {
+        d.BufferDesc.RefreshRate = {static_cast<UINT>(cfg.refresh), 1};
+        changed = true;
     }
     auto hr = real11(adapter, type, software, flags, levels, count, sdk, changed ? &d : desc, sc, device,
                      feature, context);
@@ -762,9 +1004,12 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
             p.BackBufferHeight = actual.BufferDesc.Height;
             if (changed)
                 adjustWindow(actual.OutputWindow, mon, p);
+            setGameWindow(actual.OutputWindow);
             logMode("D3D11 swap chain", p);
         }
         HOOK(*sc, 8, onPresent11);
+        if (cfg.anisotropy && device && *device)
+            HOOK(*device, 23, onSampler11);
         if (changed)
             HOOK(*sc, 10, onFullscreen11);
         log("DXGI Present intercepted");
@@ -869,6 +1114,22 @@ extern "C" __declspec(dllexport) void __cdecl InfinityFixInitialize()
             return;
         }
         const int edition = game3 ? 3 : game2 ? 2 : 1;
+        int argc = 0;
+        LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        bool safe = false;
+        if (argv)
+        {
+            for (int i = 1; i < argc; ++i)
+                if (!_wcsicmp(argv[i], L"-infinityfix-safe"))
+                    safe = true;
+            LocalFree(argv);
+        }
+        if (safe)
+        {
+            cfg = Settings{};
+            cfg.expand = false;
+            log("Safe startup: graphics overrides disabled for this launch");
+        }
         log(game3   ? "Game profile: Disney Infinity 3.0"
             : game2 ? "Game profile: Disney Infinity 2.0"
                     : "Game profile: Disney Infinity 1.0");
@@ -880,6 +1141,8 @@ extern "C" __declspec(dllexport) void __cdecl InfinityFixInitialize()
             if (f)
                 f();
         }
+        QualityOfLife::Initialize(ini, edition, log);
+        skipStartupLogos(edition);
         extendModes(edition);
         if (game3)
             installGraphics3();

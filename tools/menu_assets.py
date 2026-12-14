@@ -17,13 +17,24 @@ EXPECTED = '1cd27c453fbbb554cc3aed5f1d99516f98e297724ab5c98d434aecb6bb9fd4e7'
 ARCHIVE_SHA = '0e8a2b2ad129aa87d508b589d8330e3c5815a3a3fb1007e9ec55a188b28a929b'
 MAGIC = -73100
 OPTIONS = [
-    (1, 'FPS limit', [(30, '30 FPS'), (60, '60 FPS'), (120, '120 FPS'), (0, 'Uncapped')]),
+    (1, 'FPS limit', [(30, '30 FPS'), (60, '60 FPS'), (120, '120 FPS'), (144, '144 FPS'),
+                      (165, '165 FPS'), (240, '240 FPS'), (0, 'Uncapped')]),
     (2, 'Display mode', [(0, 'Game default'), (1, 'Windowed'), (2, 'Borderless'), (3, 'Exclusive fullscreen')]),
     (3, 'VSync', [(-1, 'Game default'), (0, 'Off'), (1, 'On')]),
-    (5, 'Controller input', [(0, 'Auto'), (1, 'Native XInput'), (2, 'SDL2')])
+    (5, 'Controller input', [(0, 'Auto'), (1, 'Native XInput'), (2, 'SDL2')]),
+    (6, 'Background FPS', [(0, 'Off'), (15, '15 FPS'), (30, '30 FPS'), (60, '60 FPS')]),
+    (7, 'FPS counter', [(0, 'Off'), (1, 'On')]),
+    (8, 'Export Toy Boxes', [(0, 'Ready'), (1, 'Open exporter')]),
+    (9, 'Skip startup logos', [(0, 'Off'), (1, 'On')]),
+    (10, 'Anisotropic filtering', [(0, 'Game default'), (2, '2x'), (4, '4x'), (8, '8x'), (16, '16x')]),
+    (11, 'Mute unfocused', [(0, 'Off'), (1, 'On')])
 ]
 ROWS = [(cat, value, label) for cat, title, choices in OPTIONS for value, label in choices]
-MENU_ENTRIES = [(2, 'Display mode'), (3, 'VSync'), (1, 'FPS limit'), (5, 'Controller input')]
+MENU_ENTRIES = [
+    (2, 'Display mode'), (3, 'VSync'), (1, 'FPS limit'), (5, 'Controller input'),
+    (6, 'Background FPS'), (7, 'FPS counter'), (8, 'Export Toy Boxes'),
+    (9, 'Skip startup logos'), (10, 'Anisotropic filtering'), (11, 'Mute unfocused')
+]
 
 
 def sha(b):
@@ -429,7 +440,9 @@ def recognized(current, original, patched):
             hashes = {name: sha(c.read(name)) for name in c.namelist()}
             if all((hashes[name] == sha(n.read(name)) for name in hashes)) or any((all((hashes[name] == legacy.get(name, sha(o.read(name))) for name in hashes)) for legacy in (LEGACY_HASHES, V04_HASHES, V05_HASHES))):
                 return True
-            if any((hashes[name] != sha(n.read(name)) for name in hashes if name != ABOUT)):
+            if not all(hashes[name] == sha(n.read(name)) for name in hashes if name != ABOUT) and not all(
+                hashes[name] == V05_HASHES.get(name, sha(o.read(name))) for name in hashes if name != ABOUT
+            ):
                 return False
             for v in re.findall(rb'\nInfinityFix ([0-9.]{5,32})\nMade by ApfelTeeSaft\x00', c.read(ABOUT)):
                 if c.read(ABOUT) == patch_about(o.read(ABOUT), v.decode('ascii')):

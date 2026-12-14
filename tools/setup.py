@@ -1,5 +1,6 @@
 """Unified InfinityFix setup. Python 3.9+; Windows builds require MSVC."""
 import argparse
+import configparser
 import json
 import os
 import shutil
@@ -13,6 +14,7 @@ import menu_assets2
 import menu_assets3
 import prompt_assets
 import steam_discovery
+import save_backups
 from version import VERSION
 ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = ROOT.parent
@@ -195,6 +197,23 @@ def commit(changes):
         raise
 
 
+def backup_before_update(game, edition):
+    if os.name != 'nt' or not (game / 'InfinityFix.dll').exists():
+        return
+    try:
+        cfg = configparser.ConfigParser(interpolation=None)
+        cfg.read(game / 'InfinityFix.ini', encoding='utf-8-sig')
+        if not cfg.getboolean('Backups', 'Automatic', fallback=True):
+            return
+        save_backups.require_closed()
+        for profile in save_backups.profile_roots(edition):
+            if save_backups.scan(profile):
+                result = save_backups.automatic_backup(profile, edition, force=True)
+                print('Pre-update backup:', result)
+    except (OSError, ValueError, RuntimeError, KeyError, configparser.Error, subprocess.CalledProcessError) as error:
+        print('WARNING: Pre-update save backup unavailable:', error)
+
+
 def install(exe, dll, with_sdl=False, public_icons=False, prompt_pack=None, compat_icons=False):
     game = exe.parent
     edition = game_profile(exe)
@@ -202,6 +221,7 @@ def install(exe, dll, with_sdl=False, public_icons=False, prompt_pack=None, comp
     ui, ui_backup, ui_stamp, ui_current, ui_original = ui_record(game, edition)
     dll_data = dll.read_bytes()
     validate_dll(dll_data)
+    backup_before_update(game, edition)
     with tempfile.TemporaryDirectory(prefix='InfinityFix-') as td:
         stage = Path(td)
         (stage / 'assets/ui').mkdir(parents=True)
@@ -237,6 +257,10 @@ def install(exe, dll, with_sdl=False, public_icons=False, prompt_pack=None, comp
         if old.exists() and old.read_bytes() != dll_data and (not oldbackup.exists()):
             changes.append((oldbackup, old.read_bytes()))
         changes.append((old, dll_data))
+        changes.append((game / 'InfinityFixBackups.py', (ROOT / 'save_backups.py').read_bytes()))
+        runtime = '[Runtime]\r\nPython=' + sys.executable + '\r\n'
+        changes.append((game / 'InfinityFixRuntime.ini', runtime.encode('utf-16')))
+
         bundled_sdl = ROOT / 'runtime/SDL2.dll'
         if bundled_sdl.is_file() and (not (game / 'SDL2.dll').exists()):
             data = bundled_sdl.read_bytes()
@@ -293,7 +317,7 @@ def status(exe):
             'Active on-disk profile:', active, '; scale:', data.get('scale'), 'x; Xelu source images used:',
             data.get('public_count', 0)
         )
-    for name in ('InfinityFix.dll', 'InfinityFix.ini', 'SDL2.dll', 'InfinityFixControllerAssets'):
+    for name in ('InfinityFix.dll', 'InfinityFix.ini', 'SDL2.dll', 'InfinityFixControllerAssets', 'InfinityFixBackups.py', 'InfinityFixRuntime.ini'):
         print(name + ': ' + ('present' if (exe.parent / name).exists() else 'missing'))
 
 
@@ -311,14 +335,14 @@ def choose_games(action, detected=None):
     print('\nSteam installations found:' if detected else '\nNo Disney Infinity Steam installations found.')
     for i, (edition, exe) in enumerate(detected, 1):
         print(f'{i}. Disney Infinity {edition}.0 — {exe.parent}')
-    if detected and action != 'settings':
+    if detected and action not in ('settings', 'backups'):
         print('A. All detected installations')
     print('M. Enter game folder or EXE manually\n0. Back')
     while True:
         choice = input('Select game: ').strip().lower()
         if choice == '0':
             return []
-        if choice == 'a' and detected and (action != 'settings'):
+        if choice == 'a' and detected and (action not in ('settings', 'backups')):
             return [exe for _, exe in detected]
         if choice == 'm':
             path = input('Game folder or EXE path (drag and drop): ').strip()
@@ -352,6 +376,8 @@ def execute_many(
                 status(exe)
             elif action == 'settings':
                 run([sys.executable, ROOT / 'settings.py', exe])
+            elif action == 'backups':
+                save_backups.gui(game_profile(exe))
             completed.append(exe)
     except (Exception, KeyboardInterrupt):
         if len(exes) > 1:
@@ -373,7 +399,7 @@ def execute(
         build()
         return
     if all_games:
-        if path or action == 'settings':
+        if path or action in ('settings', 'backups'):
             raise ValueError('--all cannot be combined with a path or settings.')
         exes = [exe for _, exe in steam_discovery.discover()]
         if not exes:
@@ -390,7 +416,7 @@ def execute(
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version=VERSION)
-    parser.add_argument('action', nargs='?', choices=['install', 'build', 'restore', 'status', 'settings'])
+    parser.add_argument('action', nargs='?', choices=['install', 'build', 'restore', 'status', 'settings', 'backups'])
     parser.add_argument('game', nargs='?')
     parser.add_argument(
         '--all', action='store_true',
@@ -415,7 +441,7 @@ def main():
     )
     args = sys.argv[1:]
     if args and (not args[0].startswith('-')) and (args[0] not in (
-        'install', 'build', 'restore', 'status', 'settings'
+        'install', 'build', 'restore', 'status', 'settings', 'backups'
     )):
         args = ['install', *args]
     a = parser.parse_args(args)
@@ -426,9 +452,9 @@ def main():
             a.action, a.game, a.with_sdl, a.public_icons, a.prompt_pack, a.compat_icons, a.all
         )
         return
-    actions = {'1': 'install', '2': 'build', '3': 'restore', '4': 'status', '5': 'settings'}
+    actions = {'1': 'install', '2': 'build', '3': 'restore', '4': 'status', '5': 'settings', '6': 'backups'}
     while True:
-        print('\nInfinityFix ' + VERSION + '\n1. Install / update\n2. Build DLL only\n3. Restore original game\n4. Check installation\n5. Edit graphics settings\n0. Exit')
+        print('\nInfinityFix ' + VERSION + '\n1. Install / update\n2. Build DLL only\n3. Restore original game\n4. Check installation\n5. Edit graphics settings\n6. Import / export Toy Boxes\n0. Exit')
         choice = input('Select: ').strip()
         if choice == '0':
             return
