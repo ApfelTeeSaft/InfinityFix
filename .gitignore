@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+build*/
+dist/
+runtime/
+icon_cache/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.zip
+*.original
+*.infinityfix-original
+*.infinityfix-installed.json
+assets/
+InfinityFix.log

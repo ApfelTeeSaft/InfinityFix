@@ -1,0 +1,88 @@
+import re
+import archive3
+import menu_assets as m
+import menu_assets2 as m2
+from version import VERSION, validate
+ARCHIVE_SHA = '829b65725477288d32cc291e60f46bf254595c61967916e5dc4a7257a2234265'
+VIDEO = 'settingsvideo.lua'
+ABOUT = 'settingsmenu.lua'
+VIDEO_SHA = '1d18ebc43f5a5719929a941debd1e5341adb64d50777b55b3f15b0dbe1d048d5'
+ABOUT_SHA = 'e8bae1afbdad1e871dc8c1b2c7fc34cb2f9f8cc2c78b03d613c25aa48217edc9'
+LABEL = 'About InfinityFix'
+
+
+def patch_about(b, version=VERSION):
+    p = m.checked(b, ABOUT_SHA)
+    q = p['p'][3]
+    a = m.Asm(q)
+    m2.stack(q, 8)
+    skip = m2.handshake(a, 5)
+    a.e('SELF', 1, 0, a.rk('AddListButton'))
+    a.x('LOADK', 3, LABEL)
+    a.x('LOADK', 4, 'MenuIcon_Credits')
+    a.e('CALL', 1, 4, 1)
+    a.end(skip)
+    a.insert(72)
+    q['code'][68] = m.jmp(72 - 68 - 1)
+    q = p['p'][2]
+    m2.stack(q, 11)
+    a = m.Asm(q)
+    a.e('GETTABLE', 2, 1, a.rk('id'))
+    a.e('EQ', 0, 2, a.rk(LABEL))
+    skip = a.branch()
+    a.e('NEWTABLE', 2, 0, 9)
+    for key, value in [
+        ('title', 'InfinityFix'), ('body', 'InfinityFix ' + validate(version) + '\nMade by ApfelTeeSaft'),
+        ('list', 'OK'), ('buttonPrompts', 'Btn_Legend_Accept')
+    ]:
+        a.e('SETTABLE', 2, a.rk(key), a.rk(value))
+    a.e('LOADBOOL', 3, 0)
+    a.e('SETTABLE', 2, a.rk('doTranslateTitle'), 3)
+    a.e('SETTABLE', 2, a.rk('doTranslateBody'), 3)
+    a.e('LOADBOOL', 3, 1)
+    a.e('SETTABLE', 2, a.rk('allowCancel'), 3)
+    a.e('SELF', 3, 0, a.rk('AddScreen'))
+    a.e('NEWTABLE', 5, 0, 2)
+    a.e('SETTABLE', 5, a.rk('screenName'), a.rk('Popup'))
+    a.e('GETTABLE', 6, 0, a.rk('InstanceData'))
+    a.e('GETTABLE', 6, 6, a.rk('playerNum'))
+    a.e('SETTABLE', 5, a.rk('playerNum'), 6)
+    a.e('CALL', 3, 3, 2)
+    a.e('SELF', 4, 0, a.rk('CallScreen'))
+    a.e('MOVE', 6, 3)
+    a.x('LOADK', 7, 'SetUsingTable')
+    a.e('MOVE', 8, 2)
+    a.e('LOADBOOL', 9, 1)
+    a.e('CALL', 4, 6, 1)
+    a.e('RETURN', 0, 1)
+    a.end(skip)
+    a.insert(3)
+    return m.HEADER + m.encode(p)
+
+
+def build(data, version=VERSION):
+    if m.sha(data) != ARCHIVE_SHA:
+        raise ValueError('Unsupported 3.0 presentation.zip SHA-256')
+    a = archive3.Archive(data)
+    return a.replace({
+        VIDEO: m2.patch_video(a.read(VIDEO), VIDEO_SHA, True), ABOUT: patch_about(a.read(ABOUT), version)
+    })
+
+
+def recognized(current, original, patched):
+    if current in (original, patched):
+        return True
+    try:
+        c = archive3.Archive(current)
+        n = archive3.Archive(patched)
+        o = archive3.Archive(original)
+        if c.namelist() != n.namelist() or [h for h, _ in c.table] != [h for h, _ in n.table]:
+            return False
+        if any((c.read(name) != n.read(name) for name in c.namelist() if name != ABOUT)):
+            return False
+        for v in re.findall(rb'InfinityFix ([0-9.]{5,32})\nMade by ApfelTeeSaft\x00', c.read(ABOUT)):
+            if c.read(ABOUT) == patch_about(o.read(ABOUT), v.decode('ascii')):
+                return True
+    except (ValueError, OSError, AssertionError, UnicodeError):
+        pass
+    return False

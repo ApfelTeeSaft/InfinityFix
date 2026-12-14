@@ -1,0 +1,1329 @@
+{
+  "original_sha256": "acc7e750d72947c6ae91518e16f43d8d005baa5d061215cbf372fde9a7813322",
+  "scale": 1,
+  "profiles": {
+    "ps3": {
+      "textures/764ca48fb74cbdbe.tbody": "ps3/cbi_buttona.tbody",
+      "textures/948a159b6328c92c.tbody": "ps3/cbi_buttona_plala.tbody",
+      "textures/09924e5cb0a27e06.tbody": "ps3/cbi_buttonb.tbody",
+      "textures/ad80beaadb1807e2.tbody": "ps3/cbi_buttonback.tbody",
+      "textures/0964ef351f6f6887.tbody": "ps3/cbi_buttonback_plala.tbody",
+      "textures/b818b6d8f238589f.tbody": "ps3/cbi_buttonb_plala.tbody",
+      "textures/7e0a92253f3a3a6e.tbody": "ps3/cbi_buttondp.tbody",
+      "textures/6e5aebd59fbfe901.tbody": "ps3/cbi_buttondp_plala.tbody",
+      "textures/d3470a0c9cea4818.tbody": "ps3/cbi_buttonlb.tbody",
+      "textures/c0def6bf9ae7fecb.tbody": "ps3/cbi_buttonlb_plala.tbody",
+      "textures/85e20f857918291d.tbody": "ps3/cbi_buttonlt.tbody",
+      "textures/f3bcebdeb5ec5f40.tbody": "ps3/cbi_buttonlt_plala.tbody",
+      "textures/4eb8f5e7f2d8872b.tbody": "ps3/cbi_buttonrb.tbody",
+      "textures/69cb0e76289791f6.tbody": "ps3/cbi_buttonrb_plala.tbody",
+      "textures/ed5eaf446303be52.tbody": "ps3/cbi_buttonrsticktop_plala.tbody",
+      "textures/0693607fbb493d3d.tbody": "ps3/cbi_buttonrt.tbody",
+      "textures/fa854f8ef53dbfc1.tbody": "ps3/cbi_buttonrt_plala.tbody",
+      "textures/b63ba6a9d36c6957.tbody": "ps3/cbi_buttonstart.tbody",
+      "textures/902628b8d7567f50.tbody": "ps3/cbi_buttonstart_plala.tbody",
+      "textures/22169a8c9e2c6844.tbody": "ps3/cbi_buttonx.tbody",
+      "textures/18f442c7a8c1db44.tbody": "ps3/cbi_buttonx_plala.tbody",
+      "textures/71d486543e649a3d.tbody": "ps3/cbi_buttony.tbody",
+      "textures/80756b2454930218.tbody": "ps3/cbi_buttony_plala.tbody",
+      "textures/bb022e1b7fa93e31.tbody": "shared/cbi_key0.tbody",
+      "textures/17652e33dd173b58.tbody": "shared/cbi_key1.tbody",
+      "textures/45869f0a746b64b5.tbody": "shared/cbi_key2.tbody",
+      "textures/3edec534223980d3.tbody": "shared/cbi_key3.tbody",
+      "textures/6f815994fbf9696a.tbody": "shared/cbi_key4.tbody",
+      "textures/2d43d6dfaf84824e.tbody": "shared/cbi_key5.tbody",
+      "textures/d220d7d657928bc5.tbody": "shared/cbi_key6.tbody",
+      "textures/b8ff03754ad13685.tbody": "shared/cbi_key7.tbody",
+      "textures/8be1fed0ab615320.tbody": "shared/cbi_key8.tbody",
+      "textures/cda941434c7a6784.tbody": "shared/cbi_key9.tbody",
+      "textures/d1380ae684b3bf6a.tbody": "shared/cbi_keya.tbody",
+      "textures/1edba5ad230cb86f.tbody": "shared/cbi_keyalt.tbody",
+      "textures/c6954b6b7186fab5.tbody": "shared/cbi_keyapostrophe.tbody",
+      "textures/7a310b6e62bc488a.tbody": "shared/cbi_keyarrowdown.tbody",
+      "textures/35cd58e9038d2f8c.tbody": "shared/cbi_keyarrowleft.tbody",
+      "textures/c975e888113dd3d3.tbody": "shared/cbi_keyarrowright.tbody",
+      "textures/88253564eed4c3ee.tbody": "shared/cbi_keyarrowup.tbody",
+      "textures/6cac9639579c6466.tbody": "shared/cbi_keyasterisk.tbody",
+      "textures/1e558166525db9d2.tbody": "shared/cbi_keyb.tbody",
+      "textures/2b6bb8c3f852c7f4.tbody": "shared/cbi_keybackspace.tbody",
+      "textures/c4082201ac72815b.tbody": "shared/cbi_keybackspacesymbol.tbody",
+      "textures/73524b14944bf543.tbody": "shared/cbi_keyc.tbody",
+      "textures/3fa50901f9b26553.tbody": "shared/cbi_keycaps.tbody",
+      "textures/35c0e61a549c4654.tbody": "shared/cbi_keycapssymbol.tbody",
+      "textures/9e18d8c7dbf31b1f.tbody": "shared/cbi_keycaret.tbody",
+      "textures/4cc0113ba8874dc8.tbody": "shared/cbi_keycolon.tbody",
+      "textures/20197d43c2407163.tbody": "shared/cbi_keyctrl.tbody",
+      "textures/96bb4cd8ba4846cf.tbody": "shared/cbi_keycurlyleft.tbody",
+      "textures/17e82ec38b14cb06.tbody": "shared/cbi_keycurlyright.tbody",
+      "textures/d55c6c790167140f.tbody": "shared/cbi_keyd.tbody",
+      "textures/7516b3fc6d7a3556.tbody": "shared/cbi_keydel.tbody",
+      "textures/a806a3e75c3873d2.tbody": "shared/cbi_keydelete.tbody",
+      "textures/8b52e77f0bc0e707.tbody": "shared/cbi_keye.tbody",
+      "textures/bdec24ebd87d5368.tbody": "shared/cbi_keyend.tbody",
+      "textures/a18fff60ea305abd.tbody": "shared/cbi_keyenter.tbody",
+      "textures/3a916514a7188e02.tbody": "shared/cbi_keyentersymbol.tbody",
+      "textures/4b07dd3d8795e530.tbody": "shared/cbi_keyequals.tbody",
+      "textures/fcfc48d1e7aa62b9.tbody": "shared/cbi_keyesc.tbody",
+      "textures/acd0fd61c4d7d444.tbody": "shared/cbi_keyf.tbody",
+      "textures/34b8d052b5429112.tbody": "shared/cbi_keyf1.tbody",
+      "textures/1c9abf1a5bc5cb0a.tbody": "shared/cbi_keyf10.tbody",
+      "textures/664710416c6f7efc.tbody": "shared/cbi_keyf11.tbody",
+      "textures/4566ac3985d2fe9c.tbody": "shared/cbi_keyf12.tbody",
+      "textures/15528205e65cd6ad.tbody": "shared/cbi_keyf13.tbody",
+      "textures/85e161e303ba0053.tbody": "shared/cbi_keyf14.tbody",
+      "textures/208751d1617a32e2.tbody": "shared/cbi_keyf15.tbody",
+      "textures/a2463952ea77b2fe.tbody": "shared/cbi_keyf16.tbody",
+      "textures/d968cb1ee5fdcc40.tbody": "shared/cbi_keyf17.tbody",
+      "textures/01e44d2ec2116d79.tbody": "shared/cbi_keyf18.tbody",
+      "textures/ee9af2151b93da93.tbody": "shared/cbi_keyf19.tbody",
+      "textures/aa9cfcd9b1c87a7e.tbody": "shared/cbi_keyf2.tbody",
+      "textures/547750b1a00026e3.tbody": "shared/cbi_keyf3.tbody",
+      "textures/dd09ddf6820250a3.tbody": "shared/cbi_keyf4.tbody",
+      "textures/8b45d05752d0c16b.tbody": "shared/cbi_keyf5.tbody",
+      "textures/40aa543eaa82f369.tbody": "shared/cbi_keyf6.tbody",
+      "textures/83c173fa53b389ee.tbody": "shared/cbi_keyf7.tbody",
+      "textures/4934bf51b006f76c.tbody": "shared/cbi_keyf8.tbody",
+      "textures/845705930c815703.tbody": "shared/cbi_keyf9.tbody",
+      "textures/b72a0bc55d197908.tbody": "shared/cbi_keyfn.tbody",
+      "textures/9f5f70a1e1e49af0.tbody": "shared/cbi_keyg.tbody",
+      "textures/48a010574a0bd513.tbody": "shared/cbi_keygreaterthan.tbody",
+      "textures/8464c52ea9d99384.tbody": "shared/cbi_keyh.tbody",
+      "textures/0b57169075d7bb08.tbody": "shared/cbi_keyhome.tbody",
+      "textures/a952c12ad84c8d9b.tbody": "shared/cbi_keyi.tbody",
+      "textures/889f470bf91827dd.tbody": "shared/cbi_keyinsert.tbody",
+      "textures/50808e5bfba366b0.tbody": "shared/cbi_keyj.tbody",
+      "textures/38359706cdc98906.tbody": "shared/cbi_keyk.tbody",
+      "textures/7d121a638616552d.tbody": "shared/cbi_keyl.tbody",
+      "textures/07f33812f431558b.tbody": "shared/cbi_keyleftanglequote.tbody",
+      "textures/e14648496f5db9d1.tbody": "shared/cbi_keylessthan.tbody",
+      "textures/a23c797aba062744.tbody": "shared/cbi_keym.tbody",
+      "textures/665e69f7393cb36b.tbody": "shared/cbi_keyminus.tbody",
+      "textures/2a573ea62cae425a.tbody": "shared/cbi_keyn.tbody",
+      "textures/dad90c4777a9eb02.tbody": "shared/cbi_keyo.tbody",
+      "textures/2e54923e4af6d3b9.tbody": "shared/cbi_keyp.tbody",
+      "textures/ff7b170f5960c834.tbody": "shared/cbi_keypause.tbody",
+      "textures/5242875df2e66a4c.tbody": "shared/cbi_keypgdn.tbody",
+      "textures/51c07838451b8f9b.tbody": "shared/cbi_keypgup.tbody",
+      "textures/01306844349f65eb.tbody": "shared/cbi_keypipe.tbody",
+      "textures/0032d55fd9557f99.tbody": "shared/cbi_keyplus.tbody",
+      "textures/ee9d3fa9a1c01c4a.tbody": "shared/cbi_keyprint.tbody",
+      "textures/81b83947e02a6297.tbody": "shared/cbi_keyq.tbody",
+      "textures/14c68a983860dcbf.tbody": "shared/cbi_keyquestionmark.tbody",
+      "textures/5f420fe4e3450ebd.tbody": "shared/cbi_keyquote.tbody",
+      "textures/3d4853c05ac26475.tbody": "shared/cbi_keyr.tbody",
+      "textures/fd8f3554e4f6ec8f.tbody": "shared/cbi_keyrightanglequote.tbody",
+      "textures/17c7b192a80112fc.tbody": "shared/cbi_keys.tbody",
+      "textures/0ee671e1d7eb1f41.tbody": "shared/cbi_keyscrlock.tbody",
+      "textures/da7ae62db1da18cf.tbody": "shared/cbi_keysemicolon.tbody",
+      "textures/f1e4272ecde0d9a0.tbody": "shared/cbi_keyshift.tbody",
+      "textures/2977912a34280b81.tbody": "shared/cbi_keyshiftsymbol.tbody",
+      "textures/bf3d5d6cde576a8c.tbody": "shared/cbi_keyspacebar.tbody",
+      "textures/0c40b6d4fbbe1098.tbody": "shared/cbi_keyt.tbody",
+      "textures/66bc7022cd7a1a51.tbody": "shared/cbi_keytab.tbody",
+      "textures/f8a3f8c31aa66917.tbody": "shared/cbi_keytabsymbol.tbody",
+      "textures/9bc06ea6594f1272.tbody": "shared/cbi_keytilde.tbody",
+      "textures/4f881c0b4c85a237.tbody": "shared/cbi_keyu.tbody",
+      "textures/cdcc5b1f5aa6548f.tbody": "shared/cbi_keyunderscore.tbody",
+      "textures/216a89a35f6196ce.tbody": "shared/cbi_keyv.tbody",
+      "textures/344eeec74e50e837.tbody": "shared/cbi_keyw.tbody",
+      "textures/324c67a9dba5adf7.tbody": "shared/cbi_keyx.tbody",
+      "textures/d22908a9220eb5ce.tbody": "shared/cbi_keyy.tbody",
+      "textures/678a562178b36a8d.tbody": "shared/cbi_keyz.tbody",
+      "textures/1090e87308304dd3.tbody": "shared/cbi_mouselmb.tbody",
+      "textures/1500a7f583ad05de.tbody": "shared/cbi_mousemmb.tbody",
+      "textures/9145f3ceb56f8e32.tbody": "shared/cbi_mousenone.tbody",
+      "textures/210d64fc3a07c32e.tbody": "shared/cbi_mousermb.tbody",
+      "textures/074c093c5ab6f6a0.tbody": "ps3/cbi_rstick_right_left.tbody"
+    },
+    "ps4": {
+      "textures/764ca48fb74cbdbe.tbody": "ps4/cbi_buttona.tbody",
+      "textures/948a159b6328c92c.tbody": "ps4/cbi_buttona_plala.tbody",
+      "textures/09924e5cb0a27e06.tbody": "ps4/cbi_buttonb.tbody",
+      "textures/ad80beaadb1807e2.tbody": "ps4/cbi_buttonback.tbody",
+      "textures/0964ef351f6f6887.tbody": "ps4/cbi_buttonback_plala.tbody",
+      "textures/b818b6d8f238589f.tbody": "ps4/cbi_buttonb_plala.tbody",
+      "textures/7e0a92253f3a3a6e.tbody": "ps4/cbi_buttondp.tbody",
+      "textures/6e5aebd59fbfe901.tbody": "ps4/cbi_buttondp_plala.tbody",
+      "textures/d3470a0c9cea4818.tbody": "ps4/cbi_buttonlb.tbody",
+      "textures/c0def6bf9ae7fecb.tbody": "ps4/cbi_buttonlb_plala.tbody",
+      "textures/85e20f857918291d.tbody": "ps4/cbi_buttonlt.tbody",
+      "textures/f3bcebdeb5ec5f40.tbody": "ps4/cbi_buttonlt_plala.tbody",
+      "textures/4eb8f5e7f2d8872b.tbody": "ps4/cbi_buttonrb.tbody",
+      "textures/69cb0e76289791f6.tbody": "ps4/cbi_buttonrb_plala.tbody",
+      "textures/ed5eaf446303be52.tbody": "ps4/cbi_buttonrsticktop_plala.tbody",
+      "textures/0693607fbb493d3d.tbody": "ps4/cbi_buttonrt.tbody",
+      "textures/fa854f8ef53dbfc1.tbody": "ps4/cbi_buttonrt_plala.tbody",
+      "textures/b63ba6a9d36c6957.tbody": "ps4/cbi_buttonstart.tbody",
+      "textures/902628b8d7567f50.tbody": "ps4/cbi_buttonstart_plala.tbody",
+      "textures/22169a8c9e2c6844.tbody": "ps4/cbi_buttonx.tbody",
+      "textures/18f442c7a8c1db44.tbody": "ps4/cbi_buttonx_plala.tbody",
+      "textures/71d486543e649a3d.tbody": "ps4/cbi_buttony.tbody",
+      "textures/80756b2454930218.tbody": "ps4/cbi_buttony_plala.tbody",
+      "textures/bb022e1b7fa93e31.tbody": "shared/cbi_key0.tbody",
+      "textures/17652e33dd173b58.tbody": "shared/cbi_key1.tbody",
+      "textures/45869f0a746b64b5.tbody": "shared/cbi_key2.tbody",
+      "textures/3edec534223980d3.tbody": "shared/cbi_key3.tbody",
+      "textures/6f815994fbf9696a.tbody": "shared/cbi_key4.tbody",
+      "textures/2d43d6dfaf84824e.tbody": "shared/cbi_key5.tbody",
+      "textures/d220d7d657928bc5.tbody": "shared/cbi_key6.tbody",
+      "textures/b8ff03754ad13685.tbody": "shared/cbi_key7.tbody",
+      "textures/8be1fed0ab615320.tbody": "shared/cbi_key8.tbody",
+      "textures/cda941434c7a6784.tbody": "shared/cbi_key9.tbody",
+      "textures/d1380ae684b3bf6a.tbody": "shared/cbi_keya.tbody",
+      "textures/1edba5ad230cb86f.tbody": "shared/cbi_keyalt.tbody",
+      "textures/c6954b6b7186fab5.tbody": "shared/cbi_keyapostrophe.tbody",
+      "textures/7a310b6e62bc488a.tbody": "shared/cbi_keyarrowdown.tbody",
+      "textures/35cd58e9038d2f8c.tbody": "shared/cbi_keyarrowleft.tbody",
+      "textures/c975e888113dd3d3.tbody": "shared/cbi_keyarrowright.tbody",
+      "textures/88253564eed4c3ee.tbody": "shared/cbi_keyarrowup.tbody",
+      "textures/6cac9639579c6466.tbody": "shared/cbi_keyasterisk.tbody",
+      "textures/1e558166525db9d2.tbody": "shared/cbi_keyb.tbody",
+      "textures/2b6bb8c3f852c7f4.tbody": "shared/cbi_keybackspace.tbody",
+      "textures/c4082201ac72815b.tbody": "shared/cbi_keybackspacesymbol.tbody",
+      "textures/73524b14944bf543.tbody": "shared/cbi_keyc.tbody",
+      "textures/3fa50901f9b26553.tbody": "shared/cbi_keycaps.tbody",
+      "textures/35c0e61a549c4654.tbody": "shared/cbi_keycapssymbol.tbody",
+      "textures/9e18d8c7dbf31b1f.tbody": "shared/cbi_keycaret.tbody",
+      "textures/4cc0113ba8874dc8.tbody": "shared/cbi_keycolon.tbody",
+      "textures/20197d43c2407163.tbody": "shared/cbi_keyctrl.tbody",
+      "textures/96bb4cd8ba4846cf.tbody": "shared/cbi_keycurlyleft.tbody",
+      "textures/17e82ec38b14cb06.tbody": "shared/cbi_keycurlyright.tbody",
+      "textures/d55c6c790167140f.tbody": "shared/cbi_keyd.tbody",
+      "textures/7516b3fc6d7a3556.tbody": "shared/cbi_keydel.tbody",
+      "textures/a806a3e75c3873d2.tbody": "shared/cbi_keydelete.tbody",
+      "textures/8b52e77f0bc0e707.tbody": "shared/cbi_keye.tbody",
+      "textures/bdec24ebd87d5368.tbody": "shared/cbi_keyend.tbody",
+      "textures/a18fff60ea305abd.tbody": "shared/cbi_keyenter.tbody",
+      "textures/3a916514a7188e02.tbody": "shared/cbi_keyentersymbol.tbody",
+      "textures/4b07dd3d8795e530.tbody": "shared/cbi_keyequals.tbody",
+      "textures/fcfc48d1e7aa62b9.tbody": "shared/cbi_keyesc.tbody",
+      "textures/acd0fd61c4d7d444.tbody": "shared/cbi_keyf.tbody",
+      "textures/34b8d052b5429112.tbody": "shared/cbi_keyf1.tbody",
+      "textures/1c9abf1a5bc5cb0a.tbody": "shared/cbi_keyf10.tbody",
+      "textures/664710416c6f7efc.tbody": "shared/cbi_keyf11.tbody",
+      "textures/4566ac3985d2fe9c.tbody": "shared/cbi_keyf12.tbody",
+      "textures/15528205e65cd6ad.tbody": "shared/cbi_keyf13.tbody",
+      "textures/85e161e303ba0053.tbody": "shared/cbi_keyf14.tbody",
+      "textures/208751d1617a32e2.tbody": "shared/cbi_keyf15.tbody",
+      "textures/a2463952ea77b2fe.tbody": "shared/cbi_keyf16.tbody",
+      "textures/d968cb1ee5fdcc40.tbody": "shared/cbi_keyf17.tbody",
+      "textures/01e44d2ec2116d79.tbody": "shared/cbi_keyf18.tbody",
+      "textures/ee9af2151b93da93.tbody": "shared/cbi_keyf19.tbody",
+      "textures/aa9cfcd9b1c87a7e.tbody": "shared/cbi_keyf2.tbody",
+      "textures/547750b1a00026e3.tbody": "shared/cbi_keyf3.tbody",
+      "textures/dd09ddf6820250a3.tbody": "shared/cbi_keyf4.tbody",
+      "textures/8b45d05752d0c16b.tbody": "shared/cbi_keyf5.tbody",
+      "textures/40aa543eaa82f369.tbody": "shared/cbi_keyf6.tbody",
+      "textures/83c173fa53b389ee.tbody": "shared/cbi_keyf7.tbody",
+      "textures/4934bf51b006f76c.tbody": "shared/cbi_keyf8.tbody",
+      "textures/845705930c815703.tbody": "shared/cbi_keyf9.tbody",
+      "textures/b72a0bc55d197908.tbody": "shared/cbi_keyfn.tbody",
+      "textures/9f5f70a1e1e49af0.tbody": "shared/cbi_keyg.tbody",
+      "textures/48a010574a0bd513.tbody": "shared/cbi_keygreaterthan.tbody",
+      "textures/8464c52ea9d99384.tbody": "shared/cbi_keyh.tbody",
+      "textures/0b57169075d7bb08.tbody": "shared/cbi_keyhome.tbody",
+      "textures/a952c12ad84c8d9b.tbody": "shared/cbi_keyi.tbody",
+      "textures/889f470bf91827dd.tbody": "shared/cbi_keyinsert.tbody",
+      "textures/50808e5bfba366b0.tbody": "shared/cbi_keyj.tbody",
+      "textures/38359706cdc98906.tbody": "shared/cbi_keyk.tbody",
+      "textures/7d121a638616552d.tbody": "shared/cbi_keyl.tbody",
+      "textures/07f33812f431558b.tbody": "shared/cbi_keyleftanglequote.tbody",
+      "textures/e14648496f5db9d1.tbody": "shared/cbi_keylessthan.tbody",
+      "textures/a23c797aba062744.tbody": "shared/cbi_keym.tbody",
+      "textures/665e69f7393cb36b.tbody": "shared/cbi_keyminus.tbody",
+      "textures/2a573ea62cae425a.tbody": "shared/cbi_keyn.tbody",
+      "textures/dad90c4777a9eb02.tbody": "shared/cbi_keyo.tbody",
+      "textures/2e54923e4af6d3b9.tbody": "shared/cbi_keyp.tbody",
+      "textures/ff7b170f5960c834.tbody": "shared/cbi_keypause.tbody",
+      "textures/5242875df2e66a4c.tbody": "shared/cbi_keypgdn.tbody",
+      "textures/51c07838451b8f9b.tbody": "shared/cbi_keypgup.tbody",
+      "textures/01306844349f65eb.tbody": "shared/cbi_keypipe.tbody",
+      "textures/0032d55fd9557f99.tbody": "shared/cbi_keyplus.tbody",
+      "textures/ee9d3fa9a1c01c4a.tbody": "shared/cbi_keyprint.tbody",
+      "textures/81b83947e02a6297.tbody": "shared/cbi_keyq.tbody",
+      "textures/14c68a983860dcbf.tbody": "shared/cbi_keyquestionmark.tbody",
+      "textures/5f420fe4e3450ebd.tbody": "shared/cbi_keyquote.tbody",
+      "textures/3d4853c05ac26475.tbody": "shared/cbi_keyr.tbody",
+      "textures/fd8f3554e4f6ec8f.tbody": "shared/cbi_keyrightanglequote.tbody",
+      "textures/17c7b192a80112fc.tbody": "shared/cbi_keys.tbody",
+      "textures/0ee671e1d7eb1f41.tbody": "shared/cbi_keyscrlock.tbody",
+      "textures/da7ae62db1da18cf.tbody": "shared/cbi_keysemicolon.tbody",
+      "textures/f1e4272ecde0d9a0.tbody": "shared/cbi_keyshift.tbody",
+      "textures/2977912a34280b81.tbody": "shared/cbi_keyshiftsymbol.tbody",
+      "textures/bf3d5d6cde576a8c.tbody": "shared/cbi_keyspacebar.tbody",
+      "textures/0c40b6d4fbbe1098.tbody": "shared/cbi_keyt.tbody",
+      "textures/66bc7022cd7a1a51.tbody": "shared/cbi_keytab.tbody",
+      "textures/f8a3f8c31aa66917.tbody": "shared/cbi_keytabsymbol.tbody",
+      "textures/9bc06ea6594f1272.tbody": "shared/cbi_keytilde.tbody",
+      "textures/4f881c0b4c85a237.tbody": "shared/cbi_keyu.tbody",
+      "textures/cdcc5b1f5aa6548f.tbody": "shared/cbi_keyunderscore.tbody",
+      "textures/216a89a35f6196ce.tbody": "shared/cbi_keyv.tbody",
+      "textures/344eeec74e50e837.tbody": "shared/cbi_keyw.tbody",
+      "textures/324c67a9dba5adf7.tbody": "shared/cbi_keyx.tbody",
+      "textures/d22908a9220eb5ce.tbody": "shared/cbi_keyy.tbody",
+      "textures/678a562178b36a8d.tbody": "shared/cbi_keyz.tbody",
+      "textures/1090e87308304dd3.tbody": "shared/cbi_mouselmb.tbody",
+      "textures/1500a7f583ad05de.tbody": "shared/cbi_mousemmb.tbody",
+      "textures/9145f3ceb56f8e32.tbody": "shared/cbi_mousenone.tbody",
+      "textures/210d64fc3a07c32e.tbody": "shared/cbi_mousermb.tbody",
+      "textures/074c093c5ab6f6a0.tbody": "ps4/cbi_rstick_right_left.tbody"
+    },
+    "ps5": {
+      "textures/764ca48fb74cbdbe.tbody": "ps5/cbi_buttona.tbody",
+      "textures/948a159b6328c92c.tbody": "ps5/cbi_buttona_plala.tbody",
+      "textures/09924e5cb0a27e06.tbody": "ps5/cbi_buttonb.tbody",
+      "textures/ad80beaadb1807e2.tbody": "ps5/cbi_buttonback.tbody",
+      "textures/0964ef351f6f6887.tbody": "ps5/cbi_buttonback_plala.tbody",
+      "textures/b818b6d8f238589f.tbody": "ps5/cbi_buttonb_plala.tbody",
+      "textures/7e0a92253f3a3a6e.tbody": "ps5/cbi_buttondp.tbody",
+      "textures/6e5aebd59fbfe901.tbody": "ps5/cbi_buttondp_plala.tbody",
+      "textures/d3470a0c9cea4818.tbody": "ps5/cbi_buttonlb.tbody",
+      "textures/c0def6bf9ae7fecb.tbody": "ps5/cbi_buttonlb_plala.tbody",
+      "textures/85e20f857918291d.tbody": "ps5/cbi_buttonlt.tbody",
+      "textures/f3bcebdeb5ec5f40.tbody": "ps5/cbi_buttonlt_plala.tbody",
+      "textures/4eb8f5e7f2d8872b.tbody": "ps5/cbi_buttonrb.tbody",
+      "textures/69cb0e76289791f6.tbody": "ps5/cbi_buttonrb_plala.tbody",
+      "textures/ed5eaf446303be52.tbody": "ps5/cbi_buttonrsticktop_plala.tbody",
+      "textures/0693607fbb493d3d.tbody": "ps5/cbi_buttonrt.tbody",
+      "textures/fa854f8ef53dbfc1.tbody": "ps5/cbi_buttonrt_plala.tbody",
+      "textures/b63ba6a9d36c6957.tbody": "ps5/cbi_buttonstart.tbody",
+      "textures/902628b8d7567f50.tbody": "ps5/cbi_buttonstart_plala.tbody",
+      "textures/22169a8c9e2c6844.tbody": "ps5/cbi_buttonx.tbody",
+      "textures/18f442c7a8c1db44.tbody": "ps5/cbi_buttonx_plala.tbody",
+      "textures/71d486543e649a3d.tbody": "ps5/cbi_buttony.tbody",
+      "textures/80756b2454930218.tbody": "ps5/cbi_buttony_plala.tbody",
+      "textures/bb022e1b7fa93e31.tbody": "shared/cbi_key0.tbody",
+      "textures/17652e33dd173b58.tbody": "shared/cbi_key1.tbody",
+      "textures/45869f0a746b64b5.tbody": "shared/cbi_key2.tbody",
+      "textures/3edec534223980d3.tbody": "shared/cbi_key3.tbody",
+      "textures/6f815994fbf9696a.tbody": "shared/cbi_key4.tbody",
+      "textures/2d43d6dfaf84824e.tbody": "shared/cbi_key5.tbody",
+      "textures/d220d7d657928bc5.tbody": "shared/cbi_key6.tbody",
+      "textures/b8ff03754ad13685.tbody": "shared/cbi_key7.tbody",
+      "textures/8be1fed0ab615320.tbody": "shared/cbi_key8.tbody",
+      "textures/cda941434c7a6784.tbody": "shared/cbi_key9.tbody",
+      "textures/d1380ae684b3bf6a.tbody": "shared/cbi_keya.tbody",
+      "textures/1edba5ad230cb86f.tbody": "shared/cbi_keyalt.tbody",
+      "textures/c6954b6b7186fab5.tbody": "shared/cbi_keyapostrophe.tbody",
+      "textures/7a310b6e62bc488a.tbody": "shared/cbi_keyarrowdown.tbody",
+      "textures/35cd58e9038d2f8c.tbody": "shared/cbi_keyarrowleft.tbody",
+      "textures/c975e888113dd3d3.tbody": "shared/cbi_keyarrowright.tbody",
+      "textures/88253564eed4c3ee.tbody": "shared/cbi_keyarrowup.tbody",
+      "textures/6cac9639579c6466.tbody": "shared/cbi_keyasterisk.tbody",
+      "textures/1e558166525db9d2.tbody": "shared/cbi_keyb.tbody",
+      "textures/2b6bb8c3f852c7f4.tbody": "shared/cbi_keybackspace.tbody",
+      "textures/c4082201ac72815b.tbody": "shared/cbi_keybackspacesymbol.tbody",
+      "textures/73524b14944bf543.tbody": "shared/cbi_keyc.tbody",
+      "textures/3fa50901f9b26553.tbody": "shared/cbi_keycaps.tbody",
+      "textures/35c0e61a549c4654.tbody": "shared/cbi_keycapssymbol.tbody",
+      "textures/9e18d8c7dbf31b1f.tbody": "shared/cbi_keycaret.tbody",
+      "textures/4cc0113ba8874dc8.tbody": "shared/cbi_keycolon.tbody",
+      "textures/20197d43c2407163.tbody": "shared/cbi_keyctrl.tbody",
+      "textures/96bb4cd8ba4846cf.tbody": "shared/cbi_keycurlyleft.tbody",
+      "textures/17e82ec38b14cb06.tbody": "shared/cbi_keycurlyright.tbody",
+      "textures/d55c6c790167140f.tbody": "shared/cbi_keyd.tbody",
+      "textures/7516b3fc6d7a3556.tbody": "shared/cbi_keydel.tbody",
+      "textures/a806a3e75c3873d2.tbody": "shared/cbi_keydelete.tbody",
+      "textures/8b52e77f0bc0e707.tbody": "shared/cbi_keye.tbody",
+      "textures/bdec24ebd87d5368.tbody": "shared/cbi_keyend.tbody",
+      "textures/a18fff60ea305abd.tbody": "shared/cbi_keyenter.tbody",
+      "textures/3a916514a7188e02.tbody": "shared/cbi_keyentersymbol.tbody",
+      "textures/4b07dd3d8795e530.tbody": "shared/cbi_keyequals.tbody",
+      "textures/fcfc48d1e7aa62b9.tbody": "shared/cbi_keyesc.tbody",
+      "textures/acd0fd61c4d7d444.tbody": "shared/cbi_keyf.tbody",
+      "textures/34b8d052b5429112.tbody": "shared/cbi_keyf1.tbody",
+      "textures/1c9abf1a5bc5cb0a.tbody": "shared/cbi_keyf10.tbody",
+      "textures/664710416c6f7efc.tbody": "shared/cbi_keyf11.tbody",
+      "textures/4566ac3985d2fe9c.tbody": "shared/cbi_keyf12.tbody",
+      "textures/15528205e65cd6ad.tbody": "shared/cbi_keyf13.tbody",
+      "textures/85e161e303ba0053.tbody": "shared/cbi_keyf14.tbody",
+      "textures/208751d1617a32e2.tbody": "shared/cbi_keyf15.tbody",
+      "textures/a2463952ea77b2fe.tbody": "shared/cbi_keyf16.tbody",
+      "textures/d968cb1ee5fdcc40.tbody": "shared/cbi_keyf17.tbody",
+      "textures/01e44d2ec2116d79.tbody": "shared/cbi_keyf18.tbody",
+      "textures/ee9af2151b93da93.tbody": "shared/cbi_keyf19.tbody",
+      "textures/aa9cfcd9b1c87a7e.tbody": "shared/cbi_keyf2.tbody",
+      "textures/547750b1a00026e3.tbody": "shared/cbi_keyf3.tbody",
+      "textures/dd09ddf6820250a3.tbody": "shared/cbi_keyf4.tbody",
+      "textures/8b45d05752d0c16b.tbody": "shared/cbi_keyf5.tbody",
+      "textures/40aa543eaa82f369.tbody": "shared/cbi_keyf6.tbody",
+      "textures/83c173fa53b389ee.tbody": "shared/cbi_keyf7.tbody",
+      "textures/4934bf51b006f76c.tbody": "shared/cbi_keyf8.tbody",
+      "textures/845705930c815703.tbody": "shared/cbi_keyf9.tbody",
+      "textures/b72a0bc55d197908.tbody": "shared/cbi_keyfn.tbody",
+      "textures/9f5f70a1e1e49af0.tbody": "shared/cbi_keyg.tbody",
+      "textures/48a010574a0bd513.tbody": "shared/cbi_keygreaterthan.tbody",
+      "textures/8464c52ea9d99384.tbody": "shared/cbi_keyh.tbody",
+      "textures/0b57169075d7bb08.tbody": "shared/cbi_keyhome.tbody",
+      "textures/a952c12ad84c8d9b.tbody": "shared/cbi_keyi.tbody",
+      "textures/889f470bf91827dd.tbody": "shared/cbi_keyinsert.tbody",
+      "textures/50808e5bfba366b0.tbody": "shared/cbi_keyj.tbody",
+      "textures/38359706cdc98906.tbody": "shared/cbi_keyk.tbody",
+      "textures/7d121a638616552d.tbody": "shared/cbi_keyl.tbody",
+      "textures/07f33812f431558b.tbody": "shared/cbi_keyleftanglequote.tbody",
+      "textures/e14648496f5db9d1.tbody": "shared/cbi_keylessthan.tbody",
+      "textures/a23c797aba062744.tbody": "shared/cbi_keym.tbody",
+      "textures/665e69f7393cb36b.tbody": "shared/cbi_keyminus.tbody",
+      "textures/2a573ea62cae425a.tbody": "shared/cbi_keyn.tbody",
+      "textures/dad90c4777a9eb02.tbody": "shared/cbi_keyo.tbody",
+      "textures/2e54923e4af6d3b9.tbody": "shared/cbi_keyp.tbody",
+      "textures/ff7b170f5960c834.tbody": "shared/cbi_keypause.tbody",
+      "textures/5242875df2e66a4c.tbody": "shared/cbi_keypgdn.tbody",
+      "textures/51c07838451b8f9b.tbody": "shared/cbi_keypgup.tbody",
+      "textures/01306844349f65eb.tbody": "shared/cbi_keypipe.tbody",
+      "textures/0032d55fd9557f99.tbody": "shared/cbi_keyplus.tbody",
+      "textures/ee9d3fa9a1c01c4a.tbody": "shared/cbi_keyprint.tbody",
+      "textures/81b83947e02a6297.tbody": "shared/cbi_keyq.tbody",
+      "textures/14c68a983860dcbf.tbody": "shared/cbi_keyquestionmark.tbody",
+      "textures/5f420fe4e3450ebd.tbody": "shared/cbi_keyquote.tbody",
+      "textures/3d4853c05ac26475.tbody": "shared/cbi_keyr.tbody",
+      "textures/fd8f3554e4f6ec8f.tbody": "shared/cbi_keyrightanglequote.tbody",
+      "textures/17c7b192a80112fc.tbody": "shared/cbi_keys.tbody",
+      "textures/0ee671e1d7eb1f41.tbody": "shared/cbi_keyscrlock.tbody",
+      "textures/da7ae62db1da18cf.tbody": "shared/cbi_keysemicolon.tbody",
+      "textures/f1e4272ecde0d9a0.tbody": "shared/cbi_keyshift.tbody",
+      "textures/2977912a34280b81.tbody": "shared/cbi_keyshiftsymbol.tbody",
+      "textures/bf3d5d6cde576a8c.tbody": "shared/cbi_keyspacebar.tbody",
+      "textures/0c40b6d4fbbe1098.tbody": "shared/cbi_keyt.tbody",
+      "textures/66bc7022cd7a1a51.tbody": "shared/cbi_keytab.tbody",
+      "textures/f8a3f8c31aa66917.tbody": "shared/cbi_keytabsymbol.tbody",
+      "textures/9bc06ea6594f1272.tbody": "shared/cbi_keytilde.tbody",
+      "textures/4f881c0b4c85a237.tbody": "shared/cbi_keyu.tbody",
+      "textures/cdcc5b1f5aa6548f.tbody": "shared/cbi_keyunderscore.tbody",
+      "textures/216a89a35f6196ce.tbody": "shared/cbi_keyv.tbody",
+      "textures/344eeec74e50e837.tbody": "shared/cbi_keyw.tbody",
+      "textures/324c67a9dba5adf7.tbody": "shared/cbi_keyx.tbody",
+      "textures/d22908a9220eb5ce.tbody": "shared/cbi_keyy.tbody",
+      "textures/678a562178b36a8d.tbody": "shared/cbi_keyz.tbody",
+      "textures/1090e87308304dd3.tbody": "shared/cbi_mouselmb.tbody",
+      "textures/1500a7f583ad05de.tbody": "shared/cbi_mousemmb.tbody",
+      "textures/9145f3ceb56f8e32.tbody": "shared/cbi_mousenone.tbody",
+      "textures/210d64fc3a07c32e.tbody": "shared/cbi_mousermb.tbody",
+      "textures/074c093c5ab6f6a0.tbody": "ps5/cbi_rstick_right_left.tbody"
+    },
+    "xboxseries": {
+      "textures/764ca48fb74cbdbe.tbody": "xboxseries/cbi_buttona.tbody",
+      "textures/948a159b6328c92c.tbody": "xboxseries/cbi_buttona_plala.tbody",
+      "textures/09924e5cb0a27e06.tbody": "xboxseries/cbi_buttonb.tbody",
+      "textures/ad80beaadb1807e2.tbody": "xboxseries/cbi_buttonback.tbody",
+      "textures/0964ef351f6f6887.tbody": "xboxseries/cbi_buttonback_plala.tbody",
+      "textures/b818b6d8f238589f.tbody": "xboxseries/cbi_buttonb_plala.tbody",
+      "textures/7e0a92253f3a3a6e.tbody": "xboxseries/cbi_buttondp.tbody",
+      "textures/6e5aebd59fbfe901.tbody": "xboxseries/cbi_buttondp_plala.tbody",
+      "textures/d3470a0c9cea4818.tbody": "xboxseries/cbi_buttonlb.tbody",
+      "textures/c0def6bf9ae7fecb.tbody": "xboxseries/cbi_buttonlb_plala.tbody",
+      "textures/85e20f857918291d.tbody": "xboxseries/cbi_buttonlt.tbody",
+      "textures/f3bcebdeb5ec5f40.tbody": "xboxseries/cbi_buttonlt_plala.tbody",
+      "textures/4eb8f5e7f2d8872b.tbody": "xboxseries/cbi_buttonrb.tbody",
+      "textures/69cb0e76289791f6.tbody": "xboxseries/cbi_buttonrb_plala.tbody",
+      "textures/ed5eaf446303be52.tbody": "xboxseries/cbi_buttonrsticktop_plala.tbody",
+      "textures/0693607fbb493d3d.tbody": "xboxseries/cbi_buttonrt.tbody",
+      "textures/fa854f8ef53dbfc1.tbody": "xboxseries/cbi_buttonrt_plala.tbody",
+      "textures/b63ba6a9d36c6957.tbody": "xboxseries/cbi_buttonstart.tbody",
+      "textures/902628b8d7567f50.tbody": "xboxseries/cbi_buttonstart_plala.tbody",
+      "textures/22169a8c9e2c6844.tbody": "xboxseries/cbi_buttonx.tbody",
+      "textures/18f442c7a8c1db44.tbody": "xboxseries/cbi_buttonx_plala.tbody",
+      "textures/71d486543e649a3d.tbody": "xboxseries/cbi_buttony.tbody",
+      "textures/80756b2454930218.tbody": "xboxseries/cbi_buttony_plala.tbody",
+      "textures/bb022e1b7fa93e31.tbody": "shared/cbi_key0.tbody",
+      "textures/17652e33dd173b58.tbody": "shared/cbi_key1.tbody",
+      "textures/45869f0a746b64b5.tbody": "shared/cbi_key2.tbody",
+      "textures/3edec534223980d3.tbody": "shared/cbi_key3.tbody",
+      "textures/6f815994fbf9696a.tbody": "shared/cbi_key4.tbody",
+      "textures/2d43d6dfaf84824e.tbody": "shared/cbi_key5.tbody",
+      "textures/d220d7d657928bc5.tbody": "shared/cbi_key6.tbody",
+      "textures/b8ff03754ad13685.tbody": "shared/cbi_key7.tbody",
+      "textures/8be1fed0ab615320.tbody": "shared/cbi_key8.tbody",
+      "textures/cda941434c7a6784.tbody": "shared/cbi_key9.tbody",
+      "textures/d1380ae684b3bf6a.tbody": "shared/cbi_keya.tbody",
+      "textures/1edba5ad230cb86f.tbody": "shared/cbi_keyalt.tbody",
+      "textures/c6954b6b7186fab5.tbody": "shared/cbi_keyapostrophe.tbody",
+      "textures/7a310b6e62bc488a.tbody": "shared/cbi_keyarrowdown.tbody",
+      "textures/35cd58e9038d2f8c.tbody": "shared/cbi_keyarrowleft.tbody",
+      "textures/c975e888113dd3d3.tbody": "shared/cbi_keyarrowright.tbody",
+      "textures/88253564eed4c3ee.tbody": "shared/cbi_keyarrowup.tbody",
+      "textures/6cac9639579c6466.tbody": "shared/cbi_keyasterisk.tbody",
+      "textures/1e558166525db9d2.tbody": "shared/cbi_keyb.tbody",
+      "textures/2b6bb8c3f852c7f4.tbody": "shared/cbi_keybackspace.tbody",
+      "textures/c4082201ac72815b.tbody": "shared/cbi_keybackspacesymbol.tbody",
+      "textures/73524b14944bf543.tbody": "shared/cbi_keyc.tbody",
+      "textures/3fa50901f9b26553.tbody": "shared/cbi_keycaps.tbody",
+      "textures/35c0e61a549c4654.tbody": "shared/cbi_keycapssymbol.tbody",
+      "textures/9e18d8c7dbf31b1f.tbody": "shared/cbi_keycaret.tbody",
+      "textures/4cc0113ba8874dc8.tbody": "shared/cbi_keycolon.tbody",
+      "textures/20197d43c2407163.tbody": "shared/cbi_keyctrl.tbody",
+      "textures/96bb4cd8ba4846cf.tbody": "shared/cbi_keycurlyleft.tbody",
+      "textures/17e82ec38b14cb06.tbody": "shared/cbi_keycurlyright.tbody",
+      "textures/d55c6c790167140f.tbody": "shared/cbi_keyd.tbody",
+      "textures/7516b3fc6d7a3556.tbody": "shared/cbi_keydel.tbody",
+      "textures/a806a3e75c3873d2.tbody": "shared/cbi_keydelete.tbody",
+      "textures/8b52e77f0bc0e707.tbody": "shared/cbi_keye.tbody",
+      "textures/bdec24ebd87d5368.tbody": "shared/cbi_keyend.tbody",
+      "textures/a18fff60ea305abd.tbody": "shared/cbi_keyenter.tbody",
+      "textures/3a916514a7188e02.tbody": "shared/cbi_keyentersymbol.tbody",
+      "textures/4b07dd3d8795e530.tbody": "shared/cbi_keyequals.tbody",
+      "textures/fcfc48d1e7aa62b9.tbody": "shared/cbi_keyesc.tbody",
+      "textures/acd0fd61c4d7d444.tbody": "shared/cbi_keyf.tbody",
+      "textures/34b8d052b5429112.tbody": "shared/cbi_keyf1.tbody",
+      "textures/1c9abf1a5bc5cb0a.tbody": "shared/cbi_keyf10.tbody",
+      "textures/664710416c6f7efc.tbody": "shared/cbi_keyf11.tbody",
+      "textures/4566ac3985d2fe9c.tbody": "shared/cbi_keyf12.tbody",
+      "textures/15528205e65cd6ad.tbody": "shared/cbi_keyf13.tbody",
+      "textures/85e161e303ba0053.tbody": "shared/cbi_keyf14.tbody",
+      "textures/208751d1617a32e2.tbody": "shared/cbi_keyf15.tbody",
+      "textures/a2463952ea77b2fe.tbody": "shared/cbi_keyf16.tbody",
+      "textures/d968cb1ee5fdcc40.tbody": "shared/cbi_keyf17.tbody",
+      "textures/01e44d2ec2116d79.tbody": "shared/cbi_keyf18.tbody",
+      "textures/ee9af2151b93da93.tbody": "shared/cbi_keyf19.tbody",
+      "textures/aa9cfcd9b1c87a7e.tbody": "shared/cbi_keyf2.tbody",
+      "textures/547750b1a00026e3.tbody": "shared/cbi_keyf3.tbody",
+      "textures/dd09ddf6820250a3.tbody": "shared/cbi_keyf4.tbody",
+      "textures/8b45d05752d0c16b.tbody": "shared/cbi_keyf5.tbody",
+      "textures/40aa543eaa82f369.tbody": "shared/cbi_keyf6.tbody",
+      "textures/83c173fa53b389ee.tbody": "shared/cbi_keyf7.tbody",
+      "textures/4934bf51b006f76c.tbody": "shared/cbi_keyf8.tbody",
+      "textures/845705930c815703.tbody": "shared/cbi_keyf9.tbody",
+      "textures/b72a0bc55d197908.tbody": "shared/cbi_keyfn.tbody",
+      "textures/9f5f70a1e1e49af0.tbody": "shared/cbi_keyg.tbody",
+      "textures/48a010574a0bd513.tbody": "shared/cbi_keygreaterthan.tbody",
+      "textures/8464c52ea9d99384.tbody": "shared/cbi_keyh.tbody",
+      "textures/0b57169075d7bb08.tbody": "shared/cbi_keyhome.tbody",
+      "textures/a952c12ad84c8d9b.tbody": "shared/cbi_keyi.tbody",
+      "textures/889f470bf91827dd.tbody": "shared/cbi_keyinsert.tbody",
+      "textures/50808e5bfba366b0.tbody": "shared/cbi_keyj.tbody",
+      "textures/38359706cdc98906.tbody": "shared/cbi_keyk.tbody",
+      "textures/7d121a638616552d.tbody": "shared/cbi_keyl.tbody",
+      "textures/07f33812f431558b.tbody": "shared/cbi_keyleftanglequote.tbody",
+      "textures/e14648496f5db9d1.tbody": "shared/cbi_keylessthan.tbody",
+      "textures/a23c797aba062744.tbody": "shared/cbi_keym.tbody",
+      "textures/665e69f7393cb36b.tbody": "shared/cbi_keyminus.tbody",
+      "textures/2a573ea62cae425a.tbody": "shared/cbi_keyn.tbody",
+      "textures/dad90c4777a9eb02.tbody": "shared/cbi_keyo.tbody",
+      "textures/2e54923e4af6d3b9.tbody": "shared/cbi_keyp.tbody",
+      "textures/ff7b170f5960c834.tbody": "shared/cbi_keypause.tbody",
+      "textures/5242875df2e66a4c.tbody": "shared/cbi_keypgdn.tbody",
+      "textures/51c07838451b8f9b.tbody": "shared/cbi_keypgup.tbody",
+      "textures/01306844349f65eb.tbody": "shared/cbi_keypipe.tbody",
+      "textures/0032d55fd9557f99.tbody": "shared/cbi_keyplus.tbody",
+      "textures/ee9d3fa9a1c01c4a.tbody": "shared/cbi_keyprint.tbody",
+      "textures/81b83947e02a6297.tbody": "shared/cbi_keyq.tbody",
+      "textures/14c68a983860dcbf.tbody": "shared/cbi_keyquestionmark.tbody",
+      "textures/5f420fe4e3450ebd.tbody": "shared/cbi_keyquote.tbody",
+      "textures/3d4853c05ac26475.tbody": "shared/cbi_keyr.tbody",
+      "textures/fd8f3554e4f6ec8f.tbody": "shared/cbi_keyrightanglequote.tbody",
+      "textures/17c7b192a80112fc.tbody": "shared/cbi_keys.tbody",
+      "textures/0ee671e1d7eb1f41.tbody": "shared/cbi_keyscrlock.tbody",
+      "textures/da7ae62db1da18cf.tbody": "shared/cbi_keysemicolon.tbody",
+      "textures/f1e4272ecde0d9a0.tbody": "shared/cbi_keyshift.tbody",
+      "textures/2977912a34280b81.tbody": "shared/cbi_keyshiftsymbol.tbody",
+      "textures/bf3d5d6cde576a8c.tbody": "shared/cbi_keyspacebar.tbody",
+      "textures/0c40b6d4fbbe1098.tbody": "shared/cbi_keyt.tbody",
+      "textures/66bc7022cd7a1a51.tbody": "shared/cbi_keytab.tbody",
+      "textures/f8a3f8c31aa66917.tbody": "shared/cbi_keytabsymbol.tbody",
+      "textures/9bc06ea6594f1272.tbody": "shared/cbi_keytilde.tbody",
+      "textures/4f881c0b4c85a237.tbody": "shared/cbi_keyu.tbody",
+      "textures/cdcc5b1f5aa6548f.tbody": "shared/cbi_keyunderscore.tbody",
+      "textures/216a89a35f6196ce.tbody": "shared/cbi_keyv.tbody",
+      "textures/344eeec74e50e837.tbody": "shared/cbi_keyw.tbody",
+      "textures/324c67a9dba5adf7.tbody": "shared/cbi_keyx.tbody",
+      "textures/d22908a9220eb5ce.tbody": "shared/cbi_keyy.tbody",
+      "textures/678a562178b36a8d.tbody": "shared/cbi_keyz.tbody",
+      "textures/1090e87308304dd3.tbody": "shared/cbi_mouselmb.tbody",
+      "textures/1500a7f583ad05de.tbody": "shared/cbi_mousemmb.tbody",
+      "textures/9145f3ceb56f8e32.tbody": "shared/cbi_mousenone.tbody",
+      "textures/210d64fc3a07c32e.tbody": "shared/cbi_mousermb.tbody",
+      "textures/074c093c5ab6f6a0.tbody": "xboxseries/cbi_rstick_right_left.tbody"
+    }
+  },
+  "public_pack": false,
+  "public_count": 0,
+  "target_count": 131,
+  "footprints": {
+    "cbi_buttona": [
+      4,
+      4,
+      41,
+      40
+    ],
+    "cbi_buttona_plala": [
+      2,
+      2,
+      58,
+      52
+    ],
+    "cbi_buttonb": [
+      4,
+      4,
+      41,
+      40
+    ],
+    "cbi_buttonback": [
+      1,
+      8,
+      44,
+      38
+    ],
+    "cbi_buttonback_plala": [
+      2,
+      2,
+      58,
+      52
+    ],
+    "cbi_buttonb_plala": [
+      2,
+      2,
+      58,
+      52
+    ],
+    "cbi_buttondp": [
+      4,
+      4,
+      41,
+      41
+    ],
+    "cbi_buttondp_plala": [
+      2,
+      2,
+      44,
+      44
+    ],
+    "cbi_buttonlb": [
+      1,
+      13,
+      44,
+      33
+    ],
+    "cbi_buttonlb_plala": [
+      3,
+      9,
+      57,
+      47
+    ],
+    "cbi_buttonlt": [
+      11,
+      1,
+      33,
+      44
+    ],
+    "cbi_buttonlt_plala": [
+      3,
+      9,
+      57,
+      47
+    ],
+    "cbi_buttonrb": [
+      1,
+      13,
+      44,
+      33
+    ],
+    "cbi_buttonrb_plala": [
+      3,
+      9,
+      57,
+      47
+    ],
+    "cbi_buttonrsticktop_plala": [
+      2,
+      2,
+      58,
+      52
+    ],
+    "cbi_buttonrt": [
+      11,
+      1,
+      33,
+      44
+    ],
+    "cbi_buttonrt_plala": [
+      3,
+      9,
+      57,
+      47
+    ],
+    "cbi_buttonstart": [
+      1,
+      8,
+      44,
+      38
+    ],
+    "cbi_buttonstart_plala": [
+      2,
+      2,
+      58,
+      52
+    ],
+    "cbi_buttonx": [
+      4,
+      4,
+      41,
+      40
+    ],
+    "cbi_buttonx_plala": [
+      2,
+      2,
+      58,
+      52
+    ],
+    "cbi_buttony": [
+      4,
+      4,
+      41,
+      40
+    ],
+    "cbi_buttony_plala": [
+      2,
+      2,
+      58,
+      52
+    ],
+    "cbi_key0": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key1": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key2": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key3": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key4": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key5": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key6": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key7": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key8": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_key9": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keya": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyalt": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyapostrophe": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyarrowdown": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyarrowleft": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyarrowright": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyarrowup": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyasterisk": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyb": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keybackspace": [
+      9,
+      4,
+      223,
+      86
+    ],
+    "cbi_keybackspacesymbol": [
+      9,
+      4,
+      163,
+      86
+    ],
+    "cbi_keyc": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keycaps": [
+      9,
+      4,
+      123,
+      86
+    ],
+    "cbi_keycapssymbol": [
+      9,
+      4,
+      123,
+      86
+    ],
+    "cbi_keycaret": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keycolon": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyctrl": [
+      9,
+      4,
+      123,
+      86
+    ],
+    "cbi_keycurlyleft": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keycurlyright": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyd": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keydel": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keydelete": [
+      9,
+      4,
+      163,
+      86
+    ],
+    "cbi_keye": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyend": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyenter": [
+      9,
+      4,
+      163,
+      86
+    ],
+    "cbi_keyentersymbol": [
+      9,
+      4,
+      163,
+      86
+    ],
+    "cbi_keyequals": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyesc": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf1": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf10": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf11": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf12": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf13": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf14": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf15": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf16": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf17": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf18": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf19": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keyf2": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf3": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf4": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf5": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf6": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf7": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf8": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyf9": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyfn": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyg": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keygreaterthan": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyh": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyhome": [
+      9,
+      4,
+      143,
+      86
+    ],
+    "cbi_keyi": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyinsert": [
+      9,
+      4,
+      163,
+      86
+    ],
+    "cbi_keyj": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyk": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyl": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyleftanglequote": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keylessthan": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keym": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyminus": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyn": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyo": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyp": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keypause": [
+      9,
+      4,
+      143,
+      86
+    ],
+    "cbi_keypgdn": [
+      9,
+      4,
+      143,
+      86
+    ],
+    "cbi_keypgup": [
+      9,
+      4,
+      143,
+      86
+    ],
+    "cbi_keypipe": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyplus": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyprint": [
+      9,
+      4,
+      143,
+      86
+    ],
+    "cbi_keyq": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyquestionmark": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyquote": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyr": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyrightanglequote": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keys": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyscrlock": [
+      9,
+      4,
+      223,
+      86
+    ],
+    "cbi_keysemicolon": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyshift": [
+      9,
+      4,
+      143,
+      86
+    ],
+    "cbi_keyshiftsymbol": [
+      9,
+      4,
+      143,
+      86
+    ],
+    "cbi_keyspacebar": [
+      9,
+      4,
+      223,
+      86
+    ],
+    "cbi_keyt": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keytab": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keytabsymbol": [
+      9,
+      4,
+      103,
+      86
+    ],
+    "cbi_keytilde": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyu": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyunderscore": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyv": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyw": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyx": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyy": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_keyz": [
+      9,
+      4,
+      83,
+      86
+    ],
+    "cbi_mouselmb": [
+      11,
+      12,
+      67,
+      92
+    ],
+    "cbi_mousemmb": [
+      12,
+      12,
+      67,
+      92
+    ],
+    "cbi_mousenone": [
+      12,
+      12,
+      67,
+      92
+    ],
+    "cbi_mousermb": [
+      12,
+      12,
+      68,
+      92
+    ],
+    "cbi_rstick_right_left": [
+      0,
+      9,
+      45,
+      36
+    ]
+  }
+}
