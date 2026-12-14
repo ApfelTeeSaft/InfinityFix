@@ -7,6 +7,14 @@ TOKEN = re.compile(r'(?<![\w.])v?(' + PATTERN + r')(?![\w.+-])')
 
 
 def detect(event):
+    ref = event.get('ref', '')
+    if event.get('deleted'):
+        return ''
+    if ref.startswith('refs/tags/'):
+        tag = ref.removeprefix('refs/tags/')
+        match = re.fullmatch(r'v?(' + PATTERN + r')', tag)
+        return validate(match.group(1)) if match else ''
+
     messages = [c.get('message', '') for c in event.get('commits', [])]
     head = (event.get('head_commit') or {}).get('message', '')
     if head and (not messages or messages[-1] != head):

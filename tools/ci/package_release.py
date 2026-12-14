@@ -77,6 +77,10 @@ def sdl_files(pack, runtime):
 
 def package(dll, out, pack=None, sdl=None):
     setup.validate_dll(dll.read_bytes())
+    required = [ROOT.parent / name for name in ROOT_FILES] + [ROOT / name for name in FILES]
+    missing = [path.relative_to(ROOT.parent).as_posix() for path in required if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("Missing required release files (restore and commit them): " + ", ".join(missing))
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as td:
         temp = Path(td)

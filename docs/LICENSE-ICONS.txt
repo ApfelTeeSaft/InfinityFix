@@ -1,0 +1,16 @@
+InfinityFix generated fallback glyphs
+-------------------------------------
+The newly generated geometric fallback artwork is offered under CC0 1.0
+Universal: https://creativecommons.org/publicdomain/zero/1.0/ .
+No claim is made to third-party controller names, logos or original Disney assets.
+No font binaries or original game texture pixels are distributed.
+
+Optional external pack
+----------------------
+Xelu's Free Controller & Key Prompts by Nicolae Berbece (Xelu) / Those Awesome Guys.
+Upstream license: CC0 1.0 Universal.
+Repository: https://github.com/DJLink/Xelu_Free_Controller-Key_Prompts
+Pinned revision: e71969dc7ac7f35ed7ad47d38b0524d099d4aa61
+Source site: https://thoseawesomeguys.com/prompts/
+The source pack is downloaded by public_icons.py on request. The source archive contains generated fallback art. CI-built release archives
+include converted Xelu artwork and retain this credit and license notice.

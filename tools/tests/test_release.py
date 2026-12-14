@@ -22,6 +22,32 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release_version.detect({'head_commit': {'message': '1.0.0 and 1.0.1'}})
 
+    def test_tag_version_detection(self):
+        for tag in ('v1.0.0', '1.0.0'):
+            with self.subTest(tag=tag):
+                self.assertEqual(release_version.detect({
+                    'ref': 'refs/tags/' + tag,
+                    'head_commit': {'message': 'Release 2.0.0'},
+                }), '1.0.0')
+        for tag in ('v1.0.0-rc.1', 'v01.0.0', 'other'):
+            self.assertEqual(release_version.detect({
+                'ref': 'refs/tags/' + tag,
+                'head_commit': {'message': 'Release 2.0.0'},
+            }), '')
+        self.assertEqual(release_version.detect({'ref': 'refs/tags/v1.0.0', 'deleted': True}), '')
+
+    def test_missing_release_file_diagnostic(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tools = root / 'tools'
+            tools.mkdir()
+            dll = root / 'fixture.dll'
+            dll.write_bytes(b'fixture')
+            with patch.object(package_release, 'ROOT', tools), patch.object(setup, 'validate_dll'):
+                with self.assertRaisesRegex(FileNotFoundError, 'docs/LICENSE-ICONS.txt'):
+                    package_release.package(dll, root / 'dist')
+            self.assertFalse((root / 'dist').exists())
+
     def test_prebuilt_preferred(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

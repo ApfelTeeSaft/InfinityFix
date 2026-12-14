@@ -2,6 +2,7 @@ name: InfinityFix Windows CI
 on:
   push:
     branches: [main]
+    tags: ['*.*.*']
 permissions:
   contents: read
 jobs:
@@ -9,10 +10,15 @@ jobs:
     runs-on: windows-2022
     outputs:
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Record checked-out commit
+        id: commit
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -68,18 +74,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
-          COMMIT: ${{ github.sha }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          REF: ${{ github.ref }}
         shell: bash
         run: |
           set -euo pipefail
           tag="v$VERSION"
+          if [[ "$REF" == refs/tags/* ]]; then
+            tag="${REF#refs/tags/}"
+          fi
           (cd dist && sha256sum -c "InfinityFix-$VERSION-win32.zip.sha256")
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; refusing to overwrite published assets." >&2
-            exit 1
+            echo "Release $tag already exists; leaving published assets unchanged."
+            exit 0
           fi
+          args=()
           if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
-            echo "Tag $tag already exists; choose a fresh release version." >&2
+            tag_object=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object | [.type, .sha] | @tsv')
+            read -r object_type tagged_commit <<< "$tag_object"
+            while [[ "$object_type" == tag ]]; do
+              tag_object=$(gh api "repos/$GH_REPO/git/tags/$tagged_commit" --jq '.object | [.type, .sha] | @tsv')
+              read -r object_type tagged_commit <<< "$tag_object"
+            done
+            if [[ "$object_type" != commit ]]; then
+              echo "Tag $tag does not resolve to a commit." >&2
+              exit 1
+            fi
+            if [[ "$tagged_commit" != "$COMMIT" ]]; then
+              echo "Tag $tag points to a different commit; refusing to publish mismatched binaries." >&2
+              exit 1
+            fi
+            args+=(--verify-tag)
+          elif [[ "$REF" == refs/tags/* ]]; then
+            echo "Requested tag $tag no longer exists; refusing to recreate it." >&2
             exit 1
+          else
+            args+=(--target "$COMMIT")
           fi
-          gh release create "$tag" "dist/InfinityFix-$VERSION-win32.zip" "dist/InfinityFix-$VERSION-win32.zip.sha256" --target "$COMMIT" --title "InfinityFix $VERSION" --generate-notes
+          gh release create "$tag" "dist/InfinityFix-$VERSION-win32.zip" "dist/InfinityFix-$VERSION-win32.zip.sha256" "${args[@]}" --title "InfinityFix $VERSION" --generate-notes
