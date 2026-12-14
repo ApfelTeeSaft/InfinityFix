@@ -36,13 +36,22 @@ try {
         throw 'SDL DLL is not x86'
     }
 
+    $notices = @(Get-ChildItem -LiteralPath $tmp -Recurse -File |
+        Where-Object { $_.Name -ieq 'README-SDL.txt' -or $_.Name -match '^(LICENSE|COPYING)' })
+
+    if ($notices.Count -eq 0) {
+        throw 'SDL redistribution notice missing in official archive'
+    }
+
+    $noticePath = Join-Path $game 'InfinityFix-SDL-LICENSE.txt'
+    if ($notices.Count -eq 1) {
+        Copy-Item -LiteralPath $notices[0].FullName -Destination $noticePath
+    } else {
+        $noticeText = ($notices | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n`n"
+        [IO.File]::WriteAllText($noticePath, $noticeText)
+    }
+
     Copy-Item -LiteralPath $dll.FullName -Destination $target
-    Get-ChildItem -LiteralPath $tmp -Recurse -File |
-        Where-Object { $_.Name -match '^(LICENSE|COPYING)' } |
-        Select-Object -First 1 |
-        ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $game 'InfinityFix-SDL-LICENSE.txt')
-        }
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force
 }

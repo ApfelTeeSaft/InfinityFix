@@ -63,16 +63,29 @@ def public_textures(src, dst, pack):
 
 def sdl_files(pack, runtime):
     with zipfile.ZipFile(pack) as z:
-        dlls = [n for n in z.namelist() if Path(n).name.lower() == 'sdl2.dll']
-        licenses = [n for n in z.namelist() if Path(n).name.lower().startswith(('license', 'copying')) and (not n.endswith('/'))]
-        if len(dlls) != 1 or not licenses:
-            raise ValueError('SDL package DLL/license missing or ambiguous')
+        files = [entry for entry in z.infolist() if not entry.is_dir()]
+        dlls = [entry for entry in files if Path(entry.filename).name.lower() == 'sdl2.dll']
+        notices = [
+            entry for entry in files
+            if Path(entry.filename).name.lower() == 'readme-sdl.txt'
+            or Path(entry.filename).name.lower().startswith(('license', 'copying'))
+        ]
+        if len(dlls) != 1 or not notices:
+            raise ValueError(
+                f'SDL archive requires exactly one SDL2.dll and a redistribution notice '
+                f'(README-SDL.txt, LICENSE or COPYING); found {len(dlls)} DLL(s), '
+                f'{len(notices)} notice(s). Members: {[entry.filename for entry in files]}'
+            )
         dll = z.read(dlls[0])
         p = patcher.PE(dll)
         if not patcher.u16(dll, p.pe + 22) & 0x2000:
             raise ValueError('SDL is not an x86 DLL')
+        notice_data = [z.read(entry) for entry in notices]
+        if any(not data.strip() for data in notice_data):
+            raise ValueError('SDL archive contains an empty redistribution notice')
         (runtime / 'SDL2.dll').write_bytes(dll)
-        (runtime / 'SDL-LICENSE.txt').write_bytes(z.read(licenses[0]))
+        (runtime / 'SDL-LICENSE.txt').write_bytes(b'\n\n'.join(notice_data))
+        print('SDL runtime notices:', ', '.join(entry.filename for entry in notices))
 
 
 def package(dll, out, pack=None, sdl=None):

@@ -9,6 +9,17 @@ from version import VERSION
 ORIG = Path(sys.argv.pop(1)) if len(sys.argv) > 1 else None
 
 
+def sdl_fixture(machine=0x14c, characteristics=0x2000):
+    data = bytearray(512)
+    data[:2] = b'MZ'
+    struct.pack_into('<I', data, 60, 0x80)
+    data[0x80:0x84] = b'PE\0\0'
+    struct.pack_into('<HH', data, 0x84, machine, 0)
+    struct.pack_into('<HH', data, 0x94, 224, characteristics)
+    struct.pack_into('<H', data, 0x98, 0x10b)
+    return bytes(data)
+
+
 class Tests(unittest.TestCase):
 
     def test_detect(self):
@@ -120,28 +131,69 @@ class Tests(unittest.TestCase):
                 ):
                     z.writestr(name, png.getvalue())
 
-            def mock_sdl(pack, runtime):
-                (runtime / 'SDL2.dll').write_bytes(b'fixture only')
-                (runtime / 'SDL-LICENSE.txt').write_text('fixture only')
+            sdl = root / 'sdl.zip'
+            with zipfile.ZipFile(sdl, 'w') as z:
+                z.writestr('SDL2.dll', sdl_fixture())
+                z.writestr('README-SDL.txt', b'Official runtime redistribution notice fixture')
 
-            with patch.object(setup, 'validate_dll'), patch.object(
-                package_release, 'sdl_files', side_effect=mock_sdl
-            ):
-                target = package_release.package(dll, root / 'dist', pack, pack)
+            with patch.object(setup, 'validate_dll'):
+                target = package_release.package(dll, root / 'dist', pack, sdl)
             stage = root / 'extracted'
             with zipfile.ZipFile(target) as z:
                 names = set(z.namelist())
                 self.assertTrue({
                     'setup.bat', 'VERSION', 'README.md', 'tools/setup.py', 'tools/runtime/InfinityFix.dll',
-                    'tools/runtime/SDL2.dll', 'docs/LICENSE-ICONS.txt'
+                    'tools/runtime/SDL2.dll', 'tools/runtime/SDL-LICENSE.txt', 'docs/LICENSE-ICONS.txt'
                 } <= names)
                 self.assertFalse(any((n.startswith(('tools/ci/', 'tools/tests/', 'src/')) for n in names)))
                 self.assertNotIn('setup.py', names)
+                self.assertEqual(z.read('tools/runtime/SDL2.dll'), sdl_fixture())
+                self.assertEqual(z.read('tools/runtime/SDL-LICENSE.txt'), b'Official runtime redistribution notice fixture')
                 z.extractall(stage)
             self.assertEqual(
                 subprocess.check_output([sys.executable, str(stage / 'tools/setup.py'), '--version'], cwd=stage, text=True).strip(),
                 VERSION
             )
+
+    def test_sdl_runtime_layouts(self):
+        layouts = (
+            {'README-SDL.txt': b'redistribution notice'},
+            {'LICENSE.txt': b'license'},
+            {'nested/README-SDL.txt': b'notice', 'nested/LICENSE.txt': b'license'},
+            {'COPYING': b'copying terms'},
+        )
+        for notices in layouts:
+            with self.subTest(notices=notices), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                pack = root / 'sdl.zip'
+                with zipfile.ZipFile(pack, 'w') as z:
+                    z.writestr('nested/SDL2.dll', sdl_fixture())
+                    for name, data in notices.items():
+                        z.writestr(name, data)
+                package_release.sdl_files(pack, root)
+                self.assertEqual((root / 'SDL2.dll').read_bytes(), sdl_fixture())
+                self.assertEqual((root / 'SDL-LICENSE.txt').read_bytes(), b'\n\n'.join(notices.values()))
+
+    def test_sdl_reject_invalid_archives(self):
+        cases = (
+            {'SDL2.dll': sdl_fixture()},
+            {'README-SDL.txt': b'notice'},
+            {'SDL2.dll': sdl_fixture(), 'nested/SDL2.dll': sdl_fixture(), 'README-SDL.txt': b'notice'},
+            {'SDL2.dll': sdl_fixture(machine=0x8664), 'README-SDL.txt': b'notice'},
+            {'SDL2.dll': sdl_fixture(characteristics=0), 'README-SDL.txt': b'notice'},
+            {'SDL2.dll': sdl_fixture(), 'README-SDL.txt': b''},
+        )
+        for files in cases:
+            with self.subTest(files=list(files)), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                pack = root / 'sdl.zip'
+                with zipfile.ZipFile(pack, 'w') as z:
+                    for name, data in files.items():
+                        z.writestr(name, data)
+                with self.assertRaises(ValueError):
+                    package_release.sdl_files(pack, root)
+                self.assertFalse((root / 'SDL2.dll').exists())
+                self.assertFalse((root / 'SDL-LICENSE.txt').exists())
 
     def test_prebuild_public_assets(self):
         try:
