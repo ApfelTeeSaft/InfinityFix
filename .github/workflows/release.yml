@@ -69,7 +69,7 @@ jobs:
         with:
           name: InfinityFix-${{ needs.build.outputs.version }}-win32
           path: dist
-      - name: Publish new GitHub release
+      - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -84,10 +84,6 @@ jobs:
             tag="${REF#refs/tags/}"
           fi
           (cd dist && sha256sum -c "InfinityFix-$VERSION-win32.zip.sha256")
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; leaving published assets unchanged."
-            exit 0
-          fi
           args=()
           if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
             tag_object=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object | [.type, .sha] | @tsv')
@@ -111,4 +107,38 @@ jobs:
           else
             args+=(--target "$COMMIT")
           fi
-          gh release create "$tag" "dist/InfinityFix-$VERSION-win32.zip" "dist/InfinityFix-$VERSION-win32.zip.sha256" "${args[@]}" --title "InfinityFix $VERSION" --generate-notes
+          files=("dist/InfinityFix-$VERSION-win32.zip" "dist/InfinityFix-$VERSION-win32.zip.sha256")
+          if existing=$(gh release view "$tag" --json assets --jq '.assets[].name'); then
+            if [[ "${args[0]}" != --verify-tag ]]; then
+              echo "Existing release has no verified tag; refusing to attach binaries." >&2
+              exit 1
+            fi
+            missing=()
+            present=()
+            for file in "${files[@]}"; do
+              if grep -Fxq -- "${file##*/}" <<< "$existing"; then
+                present+=("$file")
+              else
+                missing+=("$file")
+              fi
+            done
+            if (( ${#missing[@]} == 0 )); then
+              echo "Release $tag already contains both assets; nothing to upload."
+              exit 0
+            fi
+            if (( ${#present[@]} > 0 )); then
+              temp=$(mktemp -d)
+              trap 'rm -rf "$temp"' EXIT
+              for file in "${present[@]}"; do
+                gh release download "$tag" --pattern "${file##*/}" --dir "$temp"
+                if ! cmp -s "$file" "$temp/${file##*/}"; then
+                  echo "Existing asset ${file##*/} differs from this build; refusing to mix release assets." >&2
+                  exit 1
+                fi
+              done
+            fi
+            gh release upload "$tag" "${missing[@]}"
+            echo "Uploaded missing assets to existing release $tag."
+          else
+            gh release create "$tag" "${files[@]}" "${args[@]}" --title "InfinityFix $VERSION" --generate-notes
+          fi
