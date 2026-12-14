@@ -4,12 +4,14 @@
 #include "Controllers.h"
 #include "NativeMenu.h"
 #include "QualityOfLife.h"
+#include "RuntimePolicy.h"
 #include <shellapi.h>
 #include <d3d9.h>
 #include <d3d11.h>
 #include <dxgi.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -154,53 +156,172 @@ struct LogoCase
     BYTE nameOpcode;
 };
 
+struct LogoPlayback
+{
+    U32 enqueueCall;
+    U32 enqueue;
+    U32 playCall;
+    U32 play;
+    U32 pollOperand;
+    U32 poll;
+};
+
+constexpr LogoPlayback sequelLogos[] = {
+    {0xc8de49, 0x2c0e00, 0xc8de57, 0x2c1bb0, 0x2c1c71, 0x2c0f20},
+    {0xf8d776, 0x27d760, 0xf8d784, 0x27f000, 0x27f0d1, 0x27d8b0}
+};
+
+using EnqueueLogo = bool(__thiscall *)(void *, const char *, int, float, int);
+using PlayLogo = bool(__thiscall *)(void *, BYTE *);
+using PollLogo = int(__thiscall *)(void *);
+EnqueueLogo originalEnqueueLogo{};
+PlayLogo originalPlayLogo{};
+PollLogo originalPollLogo{};
+std::atomic<U32> presentedFrames{0};
+
+struct LogoState
+{
+    bool queued = false;
+    bool primed = false;
+    bool active = false;
+    bool requested = false;
+    U32 startFrame = 0;
+    ULONGLONG startTime = 0;
+    ULONGLONG minimumTime = 2000;
+};
+
+thread_local LogoState logoState;
+
+bool isStartupLogo(const char *name)
+{
+    if (!name)
+        return false;
+    constexpr const char *names[] = {"%1/AvLogo", "%1/StudioLogos", "%1/DIS", "%1/Lucasfilm", "%1/Marvel_Intro"};
+    for (auto value : names)
+        if (!std::strcmp(name, value))
+            return true;
+    return false;
+}
+
+bool __fastcall enqueueStartupLogo(void *self, void *, const char *name, int skippable, float minimum, int flags)
+{
+    logoState.queued = false;
+    const bool eligible = skippable && isStartupLogo(name);
+    const bool result = originalEnqueueLogo(self, name, skippable, minimum, flags);
+    logoState.queued = eligible && result;
+    logoState.minimumTime = minimum > 2.0f && minimum < 60.0f ? static_cast<ULONGLONG>(minimum * 1000.0f) : 2000;
+    return result;
+}
+
+bool __fastcall playStartupLogo(void *self, void *, BYTE *interrupted)
+{
+    const bool eligible = logoState.queued;
+    logoState.queued = false;
+    logoState.active = eligible && logoState.primed;
+    logoState.requested = false;
+    logoState.startFrame = presentedFrames.load(std::memory_order_relaxed);
+    logoState.startTime = GetTickCount64();
+    const bool result = originalPlayLogo(self, interrupted);
+    if (eligible && !logoState.primed && result &&
+        presentedFrames.load(std::memory_order_relaxed) != logoState.startFrame)
+    {
+        logoState.primed = true;
+        log("Startup logo: native playback established");
+    }
+    else if (eligible && !logoState.requested)
+        log("Startup logo: normal playback retained");
+    logoState.active = false;
+    return result;
+}
+
+int __fastcall pollStartupLogo(void *self, void *)
+{
+    const int result = originalPollLogo(self);
+    if (!RuntimePolicy::CanSkipLogo(result != 0, logoState.active, logoState.requested,
+                                    GetTickCount64() - logoState.startTime, logoState.minimumTime,
+                                    logoState.startFrame, presentedFrames.load(std::memory_order_relaxed)))
+        return result;
+    logoState.requested = true;
+    log("Startup logo: requesting native movie skip");
+    return 1;
+}
+
+bool matchesCall(U32 site, U32 target)
+{
+    return base[site] == 0xe8 && read32(site + 1) == target - site - 5;
+}
+
+bool installSequelLogoPlayback(int edition)
+{
+    const auto &p = sequelLogos[edition - 2];
+    const U32 image = reinterpret_cast<U32>(base);
+    constexpr BYTE movCallback[] = {0xc7, 0x44, 0x24, 0x24};
+    constexpr BYTE pollEntry[] = {0x83, 0xec, 0x0c, 0x55, 0x8b, 0xe9};
+    if (!matchesCall(p.enqueueCall, p.enqueue) || !matchesCall(p.playCall, p.play) ||
+        std::memcmp(base + p.pollOperand - 4, movCallback, sizeof(movCallback)) ||
+        read32(p.pollOperand) != image + p.poll || std::memcmp(base + p.poll, pollEntry, sizeof(pollEntry)))
+        return false;
+
+    originalEnqueueLogo = reinterpret_cast<EnqueueLogo>(base + p.enqueue);
+    originalPlayLogo = reinterpret_cast<PlayLogo>(base + p.play);
+    originalPollLogo = reinterpret_cast<PollLogo>(base + p.poll);
+    const U32 sites[] = {p.enqueueCall + 1, p.playCall + 1, p.pollOperand};
+    const U32 values[] = {reinterpret_cast<U32>(enqueueStartupLogo) - image - p.enqueueCall - 5,
+                          reinterpret_cast<U32>(playStartupLogo) - image - p.playCall - 5,
+                          reinterpret_cast<U32>(pollStartupLogo)};
+    U32 previous[3]{};
+    size_t done = 0;
+    for (; done < std::size(sites); ++done)
+    {
+        previous[done] = read32(sites[done]);
+        if (!write32(sites[done], values[done]))
+            break;
+    }
+    if (done == std::size(sites))
+        return true;
+    while (done)
+    {
+        --done;
+        write32(sites[done], previous[done]);
+    }
+    return false;
+}
+
 void skipStartupLogos(int edition)
 {
     if (!cfg.skipLogos)
         return;
+    if (edition != 1)
+    {
+        log(installSequelLogoPlayback(edition) ? "Native startup movie skipping enabled" :
+                                               "Startup movie guard mismatch; using original playback");
+        return;
+    }
     constexpr LogoCase game1[] = {
         {0xadc654, 0xadc69a, 0x105b23c, 0, 0, 0xb8},
         {0xadc65e, 0xadc69a, 0x105b22c, 0, 0, 0xb8},
         {0xadc668, 0xadc69a, 0x105b224, 0xe806e8, 8, 0xb8}
     };
-    constexpr LogoCase game2[] = {
-        {0xc8de21, 0xc8de5c, 0x12ff8b8, 0, 0, 0xb8},
-        {0xc8de28, 0xc8de5c, 0x12ff8a8, 0, 0, 0xb8},
-        {0xc8de2f, 0xc8de5c, 0x12ff89c, 0, 0, 0xb8}
-    };
-    constexpr LogoCase game3[] = {
-        {0xf8d6dd, 0xf8d789, 0x19a67a8, 0x1724124, 12, 0xbe},
-        {0xf8d6f0, 0xf8d789, 0x19a67a0, 0x17245b0, 12, 0xbe},
-        {0xf8d703, 0xf8d789, 0x19a6790, 0x1724124, 12, 0xbe},
-        {0xf8d73c, 0xf8d789, 0x19a675c, 0x1724124, 12, 0xbe},
-        {0xf8d74f, 0xf8d789, 0x19a674c, 0x1724124, 12, 0xbe}
-    };
-    const LogoCase *cases = edition == 1 ? game1 : edition == 2 ? game2 : game3;
-    const size_t count = edition == 1 ? std::size(game1) : edition == 2 ? std::size(game2) : std::size(game3);
     const U32 image = reinterpret_cast<U32>(base);
     constexpr BYTE movss[] = {0xf3, 0x0f, 0x10, 0x05};
-    const BYTE next1[] = {0xf3, 0x0f, 0x10, 0x0d};
-    const BYTE next2[] = {0x46, 0x83, 0xfe, 0x03};
-    const BYTE next3[] = {0x8d, 0x4c, 0x24, 0x10};
-    const BYTE *continuation = edition == 1 ? next1 : edition == 2 ? next2 : next3;
-    for (size_t i = 0; i < count; ++i)
+    constexpr BYTE continuation[] = {0xf3, 0x0f, 0x10, 0x0d};
+    for (const auto &c : game1)
     {
-        const auto &c = cases[i];
         const U32 name = c.entry + c.nameOffset;
         if (base[name] != c.nameOpcode || read32(name + 1) != image + c.logo ||
             (c.constant && (std::memcmp(base + c.entry, movss, sizeof(movss)) ||
                             read32(c.entry + 4) != image + c.constant)) ||
-            std::memcmp(base + c.next, continuation, 4))
+            std::memcmp(base + c.next, continuation, sizeof(continuation)))
         {
             log("Startup logo patch skipped: unexpected instruction");
             return;
         }
     }
-    std::array<std::array<BYTE, 8>, 5> previous{};
+    std::array<std::array<BYTE, 8>, std::size(game1)> previous{};
     size_t done = 0;
-    for (; done < count; ++done)
+    for (; done < std::size(game1); ++done)
     {
-        const auto &c = cases[done];
+        const auto &c = game1[done];
         const size_t length = c.constant ? 8 : 5;
         std::memcpy(previous[done].data(), base + c.entry, length);
         BYTE jump[] = {0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
@@ -209,12 +330,12 @@ void skipStartupLogos(int edition)
         if (!writeMemory(base + c.entry, jump, length))
             break;
     }
-    if (done != count)
+    if (done != std::size(game1))
     {
         while (done)
         {
             --done;
-            const auto &c = cases[done];
+            const auto &c = game1[done];
             writeMemory(base + c.entry, previous[done].data(), c.constant ? 8 : 5);
         }
         log("Startup logo patch rolled back");
@@ -597,6 +718,7 @@ struct PresentGuard
     {
         if (!outer || hr != D3D_OK)
             return;
+        presentedFrames.fetch_add(1, std::memory_order_relaxed);
         static thread_local ULONGLONG start = 0;
         static thread_local unsigned frames = 0;
         static thread_local ULONGLONG titleStart = 0;
@@ -890,6 +1012,189 @@ FARPROC WINAPI onGPA(HMODULE m, LPCSTR name)
     return f;
 }
 
+constexpr U32 windowProcOperand11 = 0x7a8c8;
+constexpr U32 windowProcRva11 = 0x7a870;
+constexpr U32 windowObjectRva11 = 0x1d50b24;
+WNDPROC nativeWindowProc11{};
+UINT windowMessage11 = 0;
+std::atomic<HWND> pendingWindow11{nullptr}, postedWindow11{nullptr}, appliedWindow11{nullptr};
+
+bool windowedOverride11()
+{
+    return windowMessage11 && (cfg.window == Window::Windowed || cfg.window == Window::Borderless);
+}
+
+BYTE *windowOwner11(HWND wnd, IDXGISwapChain *sc = nullptr)
+{
+    BYTE *owner = reinterpret_cast<BYTE *>(read32(windowObjectRva11));
+    if (!owner || !wnd)
+        return nullptr;
+    IDXGISwapChain *owned{};
+    HWND handle{};
+    std::memcpy(&owned, owner + 4, sizeof(owned));
+    std::memcpy(&handle, owner + 0x10, sizeof(handle));
+    return owned && handle == wnd && (!sc || owned == sc) ? owner : nullptr;
+}
+
+bool windowReady11(HWND wnd)
+{
+    auto owner = windowOwner11(wnd);
+    if (!owner)
+        return false;
+    BYTE *state{};
+    std::memcpy(&state, owner + 0x18, sizeof(state));
+    return state && state[0x55] != 0;
+}
+
+void applyWindow11(HWND wnd)
+{
+    if (!IsWindow(wnd) || IsIconic(wnd))
+        return;
+    const auto mon = selectedMonitor(nearest(wnd));
+    const bool borderless = cfg.window == Window::Borderless;
+    RECT target = monitorRect(mon, !borderless);
+    RECT current{}, client{};
+    if (!GetWindowRect(wnd, &current) || !GetClientRect(wnd, &client))
+        return;
+    const LONG_PTR previous = GetWindowLongPtrW(wnd, GWL_STYLE);
+    const LONG_PTR style = borderless ? (previous & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) | WS_POPUP :
+                                       (previous & ~static_cast<LONG_PTR>(WS_POPUP)) | WS_OVERLAPPEDWINDOW;
+    if (!borderless)
+    {
+        RECT frame{0, 0, 0, 0};
+        if (!AdjustWindowRectEx(&frame, static_cast<DWORD>(style), GetMenu(wnd) != nullptr,
+                                static_cast<DWORD>(GetWindowLongPtrW(wnd, GWL_EXSTYLE))))
+            return;
+        const LONG width = std::min<LONG>(target.right - target.left, (cfg.width ? static_cast<LONG>(cfg.width) :
+                                          client.right - client.left) + frame.right - frame.left);
+        const LONG height = std::min<LONG>(target.bottom - target.top, (cfg.height ? static_cast<LONG>(cfg.height) :
+                                           client.bottom - client.top) + frame.bottom - frame.top);
+        if (width <= 0 || height <= 0)
+            return;
+        target.left += (target.right - target.left - width) / 2;
+        target.top += (target.bottom - target.top - height) / 2;
+        target.right = target.left + width;
+        target.bottom = target.top + height;
+    }
+    UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+    if (previous != style)
+    {
+        SetLastError(0);
+        if (!SetWindowLongPtrW(wnd, GWL_STYLE, style) && GetLastError())
+        {
+            log("DXGI window style update failed");
+            return;
+        }
+        flags |= SWP_FRAMECHANGED;
+    }
+    if (current.right - current.left == target.right - target.left &&
+        current.bottom - current.top == target.bottom - target.top)
+        flags |= SWP_NOSIZE;
+    if (current.left == target.left && current.top == target.top)
+        flags |= SWP_NOMOVE;
+    if ((flags & (SWP_NOSIZE | SWP_NOMOVE | SWP_FRAMECHANGED)) == (SWP_NOSIZE | SWP_NOMOVE))
+    {
+        log("DXGI deferred window mode already active");
+        return;
+    }
+    if (!SetWindowPos(wnd, nullptr, target.left, target.top, target.right - target.left, target.bottom - target.top, flags))
+    {
+        if (previous != style)
+        {
+            SetWindowLongPtrW(wnd, GWL_STYLE, previous);
+            SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+        log("DXGI deferred window update failed");
+        return;
+    }
+    log("DXGI deferred window mode applied");
+}
+
+LRESULT CALLBACK onWindowMessage11(HWND wnd, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if (windowMessage11 && message == windowMessage11)
+    {
+        HWND expected = wnd;
+        if (postedWindow11.compare_exchange_strong(expected, nullptr))
+        {
+            if (IsIconic(wnd) || !windowReady11(wnd))
+                pendingWindow11.store(wnd);
+            else if (appliedWindow11.exchange(wnd) != wnd)
+            {
+                if (auto owner = windowOwner11(wnd))
+                    owner[0x30] = 0;
+                applyWindow11(wnd);
+            }
+        }
+        return 0;
+    }
+    if (message == WM_NCDESTROY)
+    {
+        HWND expected = wnd;
+        pendingWindow11.compare_exchange_strong(expected, nullptr);
+        expected = wnd;
+        postedWindow11.compare_exchange_strong(expected, nullptr);
+        expected = wnd;
+        appliedWindow11.compare_exchange_strong(expected, nullptr);
+    }
+    return nativeWindowProc11(wnd, message, wparam, lparam);
+}
+
+bool installWindowProc11()
+{
+    constexpr BYTE instruction[] = {0xc7, 0x44, 0x24, 0x24};
+    constexpr BYTE entry[] = {0x8b, 0x0d};
+    constexpr BYTE ready[] = {0xc6, 0x42, 0x55, 0x01};
+    constexpr BYTE fullscreenState[] = {0x88, 0x46, 0x30};
+    if (std::memcmp(base + 0x7a2e6, ready, sizeof(ready)) ||
+        std::memcmp(base + 0x7af36, fullscreenState, sizeof(fullscreenState)) ||
+        std::memcmp(base + windowProcOperand11 - 4, instruction, sizeof(instruction)) ||
+        read32(windowProcOperand11) != reinterpret_cast<U32>(base) + windowProcRva11 ||
+        std::memcmp(base + windowProcRva11, entry, sizeof(entry)) ||
+        read32(windowProcRva11 + 2) != reinterpret_cast<U32>(base) + windowObjectRva11)
+        return false;
+    nativeWindowProc11 = reinterpret_cast<WNDPROC>(base + windowProcRva11);
+    windowMessage11 = RegisterWindowMessageW(L"InfinityFix.DXGI.WindowMode.1");
+    if (!windowMessage11 || !write32(windowProcOperand11, reinterpret_cast<U32>(onWindowMessage11)))
+    {
+        windowMessage11 = 0;
+        return false;
+    }
+    return true;
+}
+
+void queueWindow11(IDXGISwapChain *sc)
+{
+    HWND wnd = pendingWindow11.load();
+    if (!wnd || IsIconic(wnd) || appliedWindow11.load() == wnd || postedWindow11.load())
+        return;
+    DXGI_SWAP_CHAIN_DESC actual{};
+    if (FAILED(sc->GetDesc(&actual)) || actual.OutputWindow != wnd || !actual.Windowed)
+        return;
+    HWND empty = nullptr;
+    if (!postedWindow11.compare_exchange_strong(empty, wnd))
+        return;
+    HWND expected = wnd;
+    if (!pendingWindow11.compare_exchange_strong(expected, nullptr))
+    {
+        postedWindow11.compare_exchange_strong(wnd, nullptr);
+        return;
+    }
+    if (!PostMessageW(wnd, windowMessage11, 0, 0))
+    {
+        HWND posted = wnd;
+        postedWindow11.compare_exchange_strong(posted, nullptr);
+        if (IsWindow(wnd))
+            pendingWindow11.store(wnd);
+    }
+}
+
+void syncWindowedState11(IDXGISwapChain *sc)
+{
+    if (auto owner = windowOwner11(gameWindow, sc))
+        owner[0x30] = 0;
+}
+
 using Create11 = decltype(&D3D11CreateDeviceAndSwapChain);
 Create11 real11 = nullptr;
 using Present11 = HRESULT(WINAPI *)(IDXGISwapChain *, UINT, UINT);
@@ -910,6 +1215,8 @@ HRESULT WINAPI onPresent11(IDXGISwapChain *sc, UINT interval, UINT flags)
     }
     auto hr = f(sc, interval, flags);
     g.record(hr);
+    if (g.outer && hr == S_OK && windowedOverride11())
+        queueWindow11(sc);
     return hr;
 }
 
@@ -936,12 +1243,18 @@ HRESULT WINAPI onFullscreen11(IDXGISwapChain *sc, BOOL fullscreen, IDXGIOutput *
     auto f = original<Fullscreen11>(sc, 10);
     if (!f)
         return DXGI_ERROR_INVALID_CALL;
-    if (cfg.window == Window::Windowed || cfg.window == Window::Borderless)
+    if (!windowedOverride11() || !windowOwner11(gameWindow, sc))
+        return f(sc, fullscreen, output);
+    BOOL current = FALSE;
+    if (SUCCEEDED(sc->GetFullscreenState(&current, nullptr)) && !current)
     {
-        fullscreen = FALSE;
-        output = nullptr;
+        syncWindowedState11(sc);
+        return S_OK;
     }
-    return f(sc, fullscreen, output);
+    auto hr = f(sc, FALSE, nullptr);
+    if (hr == S_OK)
+        syncWindowedState11(sc);
+    return hr;
 }
 
 HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE software, UINT flags,
@@ -955,13 +1268,14 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
         return real11(adapter, type, software, flags, levels, count, sdk, desc, sc, device, feature, context);
     auto d = *desc;
     bool changed = false;
-    if (cfg.width && cfg.height)
+    const bool forceWindowed = windowedOverride11();
+    if (!forceWindowed && cfg.width && cfg.height)
     {
         d.BufferDesc.Width = cfg.width;
         d.BufferDesc.Height = cfg.height;
         changed = true;
     }
-    if (cfg.window == Window::Windowed || cfg.window == Window::Borderless)
+    if (forceWindowed && !d.Windowed)
     {
         d.Windowed = TRUE;
         d.BufferDesc.RefreshRate = {0, 0};
@@ -974,25 +1288,46 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
         changed = true;
     }
     auto mon = selectedMonitor(nearest(d.OutputWindow));
-    if (cfg.window == Window::Borderless)
-    {
-        auto r = monitorRect(mon);
-        d.BufferDesc.Width = r.right - r.left;
-        d.BufferDesc.Height = r.bottom - r.top;
-    }
     if (!d.Windowed && validRefresh(mon, d.BufferDesc.Width, d.BufferDesc.Height, cfg.refresh))
     {
         d.BufferDesc.RefreshRate = {static_cast<UINT>(cfg.refresh), 1};
         changed = true;
     }
-    auto hr = real11(adapter, type, software, flags, levels, count, sdk, changed ? &d : desc, sc, device,
-                     feature, context);
-    if (changed && FAILED(hr))
+    HRESULT hr;
+    if (changed)
     {
-        log("D3D11 override failed; retrying original swap-chain parameters");
-        changed = false;
-        hr = real11(adapter, type, software, flags, levels, count, sdk, desc, sc, device, feature, context);
+        IDXGISwapChain *createdSwapChain{};
+        ID3D11Device *createdDevice{};
+        ID3D11DeviceContext *createdContext{};
+        D3D_FEATURE_LEVEL createdFeature{};
+        hr = real11(adapter, type, software, flags, levels, count, sdk, &d, sc ? &createdSwapChain : nullptr,
+                    device ? &createdDevice : nullptr, feature ? &createdFeature : nullptr,
+                    context ? &createdContext : nullptr);
+        if (SUCCEEDED(hr))
+        {
+            if (sc)
+                *sc = createdSwapChain;
+            if (device)
+                *device = createdDevice;
+            if (feature)
+                *feature = createdFeature;
+            if (context)
+                *context = createdContext;
+        }
+        else
+        {
+            if (createdContext)
+                createdContext->Release();
+            if (createdSwapChain)
+                createdSwapChain->Release();
+            if (createdDevice)
+                createdDevice->Release();
+            log("D3D11 override failed; retrying original swap-chain parameters");
+            hr = real11(adapter, type, software, flags, levels, count, sdk, desc, sc, device, feature, context);
+        }
     }
+    else
+        hr = real11(adapter, type, software, flags, levels, count, sdk, desc, sc, device, feature, context);
     if (SUCCEEDED(hr) && sc && *sc)
     {
         DXGI_SWAP_CHAIN_DESC actual{};
@@ -1002,16 +1337,16 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
             p.Windowed = actual.Windowed;
             p.BackBufferWidth = actual.BufferDesc.Width;
             p.BackBufferHeight = actual.BufferDesc.Height;
-            if (changed)
-                adjustWindow(actual.OutputWindow, mon, p);
             setGameWindow(actual.OutputWindow);
+            if (forceWindowed && actual.Windowed && appliedWindow11.load() != actual.OutputWindow)
+                pendingWindow11.store(actual.OutputWindow);
             logMode("D3D11 swap chain", p);
         }
         HOOK(*sc, 8, onPresent11);
         if (cfg.anisotropy && device && *device)
             HOOK(*device, 23, onSampler11);
-        if (changed)
-            HOOK(*sc, 10, onFullscreen11);
+        if (forceWindowed && !HOOK(*sc, 10, onFullscreen11))
+            log("DXGI fullscreen hook failed");
         log("DXGI Present intercepted");
     }
     return hr;
@@ -1032,6 +1367,16 @@ void installGraphics3()
     {
         log("D3D11 delay-IAT hook failed");
         return;
+    }
+    if (cfg.window == Window::Windowed || cfg.window == Window::Borderless)
+    {
+        if (installWindowProc11())
+            log("DXGI deferred window mode enabled");
+        else
+        {
+            cfg.window = Window::Native;
+            log("DXGI window procedure guard mismatch; using native display mode");
+        }
     }
     log("D3D11 factory interception installed");
 }
