@@ -126,6 +126,46 @@ class Tests(unittest.TestCase):
                 b.import_backup(box, self.target, 1)
         self.assertEqual(list(self.target.iterdir()), [])
 
+    def test_extracted_folder(self):
+        box = b.export(self.source, 1, self.root / 'test.ifbox', '0')
+        folder = self.root / 'extracted'
+        with zipfile.ZipFile(box) as archive:
+            archive.extractall(folder)
+        self.assertEqual(b.inspect(folder), b.inspect(box))
+        b.import_backup(folder, self.target, 1)
+        self.assertEqual((self.target / 'SRR0').read_bytes(), b'level')
+        (folder / 'files' / 'SRR0').write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            b.inspect(folder)
+
+    def test_backup_picker(self):
+        from tkinter import filedialog, messagebox
+        box = b.export(self.source, 1, self.root / 'test.ifbox', '0')
+        (self.root / 'unrelated.txt').write_text('not a backup')
+        self.assertEqual(b.backup_files(self.root), [box])
+        with patch.object(b, 'choose_item', return_value=0), patch.object(filedialog, 'askopenfilename', return_value=str(box)):
+            self.assertEqual(b.choose_backup(None), box)
+        with patch.object(b, 'choose_item', side_effect=[1, 0]), patch.object(filedialog, 'askdirectory', return_value=str(self.root)):
+            self.assertEqual(b.choose_backup(None), box)
+        with patch.object(b, 'choose_item', return_value=0), patch.object(filedialog, 'askopenfilename', return_value=''):
+            self.assertIsNone(b.choose_backup(None))
+        folder = self.root / 'extracted'
+        with zipfile.ZipFile(box) as archive:
+            archive.extractall(folder)
+        with patch.object(b, 'choose_item', return_value=1), patch.object(filedialog, 'askdirectory', return_value=str(folder)):
+            self.assertEqual(b.choose_backup(None), folder)
+
+    def test_wait_for_closed(self):
+        from tkinter import messagebox
+        running = RuntimeError('Close all Disney Infinity games before importing')
+        with patch.object(b, 'require_closed', side_effect=[running, None]), patch.object(messagebox, 'askretrycancel', return_value=True):
+            self.assertTrue(b.wait_for_closed(None))
+        with patch.object(b, 'require_closed', side_effect=running), patch.object(messagebox, 'askretrycancel', return_value=False):
+            self.assertFalse(b.wait_for_closed(None))
+        with patch.object(b, 'require_closed', side_effect=RuntimeError('Could not verify running games')):
+            with self.assertRaises(RuntimeError):
+                b.wait_for_closed(None)
+
     def test_config_preservation(self):
         try:
             from settings import update_config

@@ -27,7 +27,7 @@ bool previousKey = false;
 void (*log)(const char *) = nullptr;
 std::mutex tickLock;
 
-HANDLE launch(bool automatic)
+HANDLE launch(bool automatic, bool importing = false)
 {
     wchar_t python[32768]{};
     const auto directory = std::filesystem::path(iniPath).parent_path();
@@ -37,7 +37,7 @@ HANDLE launch(bool automatic)
     if (!python[0] || !std::filesystem::is_regular_file(python) || !std::filesystem::is_regular_file(script))
         return nullptr;
     std::wstring command = L"\"" + std::wstring(python) + L"\" \"" + script.wstring() + L"\" " +
-                           std::to_wstring(gameEdition) + (automatic ? L" --automatic" : L" --export");
+                           std::to_wstring(gameEdition) + (automatic ? L" --automatic" : importing ? L" --import" : L" --export");
     if (automatic)
     {
         const int keep = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Backups", L"Retention", 14, iniPath.c_str())), 1, 90);
@@ -145,7 +145,7 @@ void Initialize(const std::wstring &ini, int edition, void (*logger)(const char 
     }
 }
 
-void OpenExporter()
+void OpenBackupDialog(bool importing)
 {
     std::lock_guard<std::mutex> lock(exportLock);
     try
@@ -157,15 +157,25 @@ void OpenExporter()
             CloseHandle(exporter);
             exporter = nullptr;
         }
-        exporter = launch(false);
+        exporter = launch(false, importing);
         if (!exporter)
             MessageBoxW(nullptr, L"Backup helper unavailable. Reinstall InfinityFix with setup.bat.",
                         L"InfinityFix", MB_OK | MB_ICONWARNING);
     }
     catch (...)
     {
-        MessageBoxW(nullptr, L"Could not open the backup exporter.", L"InfinityFix", MB_OK | MB_ICONWARNING);
+        MessageBoxW(nullptr, L"Could not open the backup dialog.", L"InfinityFix", MB_OK | MB_ICONWARNING);
     }
+}
+
+void OpenExporter()
+{
+    OpenBackupDialog(false);
+}
+
+void OpenImporter()
+{
+    OpenBackupDialog(true);
 }
 
 void Tick(HWND, bool focused)

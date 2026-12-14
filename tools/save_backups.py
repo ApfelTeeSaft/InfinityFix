@@ -146,7 +146,60 @@ def export(profile, edition, destination, slot=None):
     return destination
 
 
+def validate_backup(manifest, names, read):
+    if not isinstance(manifest, dict) or manifest.get('format') != 1 or manifest.get('edition') not in (1, 2, 3):
+        raise ValueError('Unsupported InfinityFix backup')
+    files = manifest['files']
+    if not isinstance(files, dict) or not files:
+        raise ValueError('Empty backup')
+    if any(not isinstance(n, str) or not isinstance(h, str) for n, h in files.items()):
+        raise ValueError('Invalid file manifest')
+    for name in files:
+        relative_name(name)
+    if set(names) != {'manifest.json', *('files/' + n for n in files)}:
+        raise ValueError('Archive manifest mismatch')
+    kind = manifest.get('kind')
+    if kind == 'toybox':
+        slot = manifest.get('slot')
+        if not isinstance(slot, str) or not slot.isdigit() or not any(n.upper() == 'SRR' + slot for n in files):
+            raise ValueError('Invalid Toy Box slot')
+        if any(not SLOT.fullmatch(n) or SLOT.fullmatch(n).group(1) != slot for n in files):
+            raise ValueError('Unexpected Toy Box file')
+    elif kind == 'profile':
+        identity = manifest.get('profile')
+        if not isinstance(identity, list) or len(identity) != 2 or not all(isinstance(v, str) for v in identity):
+            raise ValueError('Invalid profile identity')
+    else:
+        raise ValueError('Unknown backup type')
+    data = {}
+    for name, checksum in files.items():
+        blob = read('files/' + name)
+        if digest(blob) != checksum:
+            raise ValueError('Save checksum mismatch: ' + name)
+        data[name] = blob
+    return manifest, data
+
+
 def inspect(source):
+    source = Path(source)
+    if source.is_dir():
+        before = scan(source)
+        if 'manifest.json' not in before or before['manifest.json'][0] > 2 * 1024 * 1024:
+            raise ValueError('Missing or invalid backup manifest')
+
+        def read(name):
+            target = source / relative_name(name)
+            if not stat.S_ISREG(ordinary(target).st_mode):
+                raise ValueError('Invalid backup file: ' + name)
+            data = target.read_bytes()
+            if len(data) != before[name][0]:
+                raise ValueError('Backup changed during read')
+            return data
+
+        result = validate_backup(json.loads(read('manifest.json')), before, read)
+        if before != scan(source):
+            raise ValueError('Backup changed during read')
+        return result
     with zipfile.ZipFile(source) as archive:
         infos = archive.infolist()
         if len(infos) > MAX_FILES + 1 or sum(i.file_size for i in infos) > MAX_TOTAL + 2 * 1024 * 1024:
@@ -158,38 +211,7 @@ def inspect(source):
         if archive.getinfo('manifest.json').file_size > 2 * 1024 * 1024:
             raise ValueError('Invalid manifest size')
         manifest = json.loads(archive.read('manifest.json'))
-        if not isinstance(manifest, dict) or manifest.get('format') != 1 or manifest.get('edition') not in (1, 2, 3):
-            raise ValueError('Unsupported InfinityFix backup')
-        files = manifest['files']
-        if not isinstance(files, dict) or not files:
-            raise ValueError('Empty backup')
-        if any(not isinstance(n, str) or not isinstance(h, str) for n, h in files.items()):
-            raise ValueError('Invalid file manifest')
-        for name in files:
-            relative_name(name)
-        if {i.filename for i in infos} != {'manifest.json', *('files/' + n for n in files)}:
-            raise ValueError('Archive manifest mismatch')
-        kind = manifest.get('kind')
-        if kind == 'toybox':
-            slot = manifest.get('slot')
-            if not isinstance(slot, str) or not slot.isdigit() or not any(n.upper() == 'SRR' + slot for n in files):
-                raise ValueError('Invalid Toy Box slot')
-            if any(not SLOT.fullmatch(n) or SLOT.fullmatch(n).group(1) != slot for n in files):
-                raise ValueError('Unexpected Toy Box file')
-        elif kind == 'profile':
-            identity = manifest.get('profile')
-            if not isinstance(identity, list) or len(identity) != 2 or not all(isinstance(v, str) for v in identity):
-                raise ValueError('Invalid profile identity')
-        else:
-            raise ValueError('Unknown backup type')
-        data = {}
-        for name, checksum in files.items():
-            relative_name(name)
-            blob = archive.read('files/' + name)
-            if digest(blob) != checksum:
-                raise ValueError('Save checksum mismatch: ' + name)
-            data[name] = blob
-    return manifest, data
+        return validate_backup(manifest, [i.filename for i in infos], archive.read)
 
 
 def require_closed():
@@ -289,53 +311,173 @@ def automatic_backup(profile, edition, force=False, directory=None, retention=14
     return result
 
 
-def gui(edition, export_only=False):
+def backup_files(folder):
+    folder = Path(folder)
+    ordinary(folder)
+    return sorted(path for path in folder.iterdir()
+                  if path.suffix.lower() in ('.ifbox', '.ifbackup') and path.is_file() and
+                  not path.is_symlink() and not getattr(path.lstat(), 'st_file_attributes', 0) & 0x400)
+
+
+def choose_item(root, title, labels):
     import tkinter as tk
-    from tkinter import filedialog, messagebox, simpledialog
+    from tkinter import ttk
+
+    if not labels:
+        return None
+    if len(labels) == 1:
+        return 0
+    dialog = tk.Toplevel(root)
+    dialog.title(title)
+    dialog.resizable(True, True)
+    dialog.minsize(420, 220)
+    dialog.attributes('-topmost', True)
+    frame = ttk.Frame(dialog, padding=12)
+    frame.pack(fill='both', expand=True)
+    ttk.Label(frame, text=title).pack(anchor='w', pady=(0, 8))
+    list_frame = ttk.Frame(frame)
+    list_frame.pack(fill='both', expand=True)
+    scroll = ttk.Scrollbar(list_frame, orient='vertical')
+    scroll.pack(side='right', fill='y')
+    listing = tk.Listbox(list_frame, exportselection=False, yscrollcommand=scroll.set,
+                         width=58, height=min(12, max(4, len(labels))))
+    listing.pack(side='left', fill='both', expand=True)
+    scroll.configure(command=listing.yview)
+    for label in labels:
+        listing.insert('end', label)
+    listing.selection_set(0)
+    listing.activate(0)
+    result = []
+
+    def accept(event=None):
+        selected = listing.curselection()
+        if selected:
+            result.append(selected[0])
+            dialog.destroy()
+
+    buttons = ttk.Frame(frame)
+    buttons.pack(fill='x', pady=(12, 0))
+    ttk.Button(buttons, text='Cancel', command=dialog.destroy).pack(side='right')
+    ttk.Button(buttons, text='Select', command=accept).pack(side='right', padx=8)
+    listing.bind('<Double-Button-1>', accept)
+    dialog.bind('<Return>', accept)
+    dialog.bind('<Escape>', lambda event: dialog.destroy())
+    dialog.grab_set()
+    listing.focus_set()
+    root.wait_window(dialog)
+    return result[0] if result else None
+
+
+def choose_profile(root, profiles):
+    index = choose_item(root, 'Select save profile',
+                        [f'{p.parent.parent.name} / {p.name}' for p in profiles])
+    return None if index is None else profiles[index]
+
+
+def choose_backup(root):
+    from tkinter import filedialog, messagebox
+
+    action = choose_item(root, 'Import from', ['Backup file', 'Backup folder'])
+    if action is None:
+        return None
+    if action == 0:
+        path = filedialog.askopenfilename(parent=root, title='Open InfinityFix backup',
+                                          filetypes=[('InfinityFix backups', ('*.ifbox', '*.ifbackup')),
+                                                     ('Toy Box', '*.ifbox'), ('Save profile', '*.ifbackup')])
+        return Path(path) if path else None
+    folder = filedialog.askdirectory(parent=root, title='Select InfinityFix backup folder', mustexist=True)
+    if not folder:
+        return None
+    folder = Path(folder)
+    if (folder / 'manifest.json').is_file():
+        return folder
+    files = backup_files(folder)
+    if not files:
+        messagebox.showwarning('InfinityFix', 'No InfinityFix backup or extracted backup manifest found in this folder.', parent=root)
+        return None
+    index = choose_item(root, 'Select backup', [path.name for path in files])
+    return None if index is None else files[index]
+
+
+def wait_for_closed(root):
+    from tkinter import messagebox
+
+    while True:
+        try:
+            require_closed()
+            return True
+        except RuntimeError as error:
+            if str(error) != 'Close all Disney Infinity games before importing':
+                raise
+            if not messagebox.askretrycancel('InfinityFix',
+                'Save your progress and close Disney Infinity normally.\nClick Retry once all three games are closed.\nNo save files have been modified.',
+                parent=root):
+                return False
+
+
+def gui(edition, export_only=False, import_only=False):
+    import tkinter as tk
+    from tkinter import filedialog, messagebox
 
     root = tk.Tk()
     root.withdraw()
+    root.attributes('-topmost', True)
     try:
         profiles = profile_roots(edition)
         if not profiles:
             raise ValueError('No saved Steam profile found. Save a game first.')
-        choices = '\n'.join(f'{i + 1}: {p.parent.parent.name} / {p.name}' for i, p in enumerate(profiles))
-        selection = simpledialog.askinteger('InfinityFix', 'Select save profile:\n' + choices, minvalue=1,
-                                            maxvalue=len(profiles), parent=root)
-        if selection is None:
-            return
-        profile = profiles[selection - 1]
         if export_only:
-            action = True
+            action = 0
+        elif import_only:
+            action = 1
         else:
-            action = messagebox.askyesnocancel('InfinityFix', 'Export a Toy Box or profile?\nYes: Export\nNo: Import', parent=root)
+            action = choose_item(root, 'Toy Box backups', ['Export backup', 'Import backup'])
         if action is None:
             return
-        if action:
-            slots = toyboxes(profile)
-            choice = simpledialog.askstring('InfinityFix', 'Save the Toy Box in the game first.\nEnter a saved Toy Box slot or ALL for a full profile backup.\nAvailable slots: ' + ', '.join(slots), parent=root)
-            if choice is None:
+        if action == 0:
+            profile = choose_profile(root, profiles)
+            if profile is None:
                 return
-            slot = None if choice.strip().upper() == 'ALL' else choice.strip()
-            if slot is not None and slot not in slots:
-                raise ValueError('Unknown Toy Box slot')
+            slots = sorted(toyboxes(profile), key=lambda slot: (int(slot), slot))
+            index = choose_item(root, 'Select a saved Toy Box or full profile',
+                                ['Full save profile'] + ['Toy Box slot ' + slot for slot in slots])
+            if index is None:
+                return
+            slot = None if index == 0 else slots[index - 1]
             suffix = '.ifbackup' if slot is None else '.ifbox'
-            path = filedialog.asksaveasfilename(parent=root, defaultextension=suffix,
+            filename = 'DisneyInfinity' + str(edition) + ('-Profile' if slot is None else '-ToyBox-' + slot) + suffix
+            path = filedialog.asksaveasfilename(parent=root, title='Save InfinityFix backup',
+                                               initialfile=filename, defaultextension=suffix,
                                                filetypes=[('InfinityFix backup', '*' + suffix)])
             if path:
                 export(profile, edition, path, slot)
                 messagebox.showinfo('InfinityFix', 'Backup exported.', parent=root)
         else:
-            require_closed()
-            path = filedialog.askopenfilename(parent=root, filetypes=[('InfinityFix backup', '*.ifbox *.ifbackup')])
-            if not path:
+            path = choose_backup(root)
+            if path is None:
                 return
             manifest, _ = inspect(path)
+            if manifest['edition'] != edition:
+                raise ValueError('This backup belongs to a different game edition')
             replace = manifest['kind'] == 'profile'
-            if replace and not messagebox.askyesno('InfinityFix', 'Merge this profile backup? Existing matching files may be replaced. Other files are retained. A recovery backup will be created first.', parent=root):
+            if replace:
+                profiles = [profile for profile in profiles if identity(profile) == manifest['profile']]
+                if not profiles:
+                    raise ValueError('Full profile backups can only be restored to the original account and profile')
+            profile = choose_profile(root, profiles)
+            if profile is None:
+                return
+            if replace and not messagebox.askyesno('InfinityFix',
+                'Restore this profile backup? Existing matching files may be replaced. Other files are retained. A recovery backup will be created first.', parent=root):
+                return
+            if not replace and not messagebox.askyesno('InfinityFix',
+                'Import Toy Box slot ' + manifest['slot'] + '? Existing slots will not be overwritten.', parent=root):
+                return
+            if not wait_for_closed(root):
                 return
             recovery = import_backup(path, profile, edition, replace=replace)
-            messagebox.showinfo('InfinityFix', 'Import complete.' + ('\nRecovery: ' + str(recovery) if recovery else ''), parent=root)
+            messagebox.showinfo('InfinityFix', 'Import complete. Start the game to load your save.' +
+                                ('\nRecovery: ' + str(recovery) if recovery else ''), parent=root)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         messagebox.showerror('InfinityFix', str(error), parent=root)
     finally:
@@ -345,8 +487,10 @@ def gui(edition, export_only=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('edition', type=int, choices=(1, 2, 3))
-    parser.add_argument('--export', action='store_true')
-    parser.add_argument('--automatic', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--export', action='store_true')
+    mode.add_argument('--import', dest='import_only', action='store_true')
+    mode.add_argument('--automatic', action='store_true')
     parser.add_argument('--retention', type=int, default=14)
     args = parser.parse_args()
     if args.automatic:
@@ -361,7 +505,7 @@ def main():
         if failed:
             raise SystemExit(1)
     else:
-        gui(args.edition, args.export)
+        gui(args.edition, args.export, args.import_only)
 
 
 if __name__ == '__main__':

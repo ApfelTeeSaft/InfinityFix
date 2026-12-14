@@ -65,7 +65,8 @@ def build(data, version=VERSION):
         raise ValueError('Unsupported 3.0 presentation.zip SHA-256')
     a = archive3.Archive(data)
     return a.replace({
-        VIDEO: m2.patch_video(a.read(VIDEO), VIDEO_SHA, True), ABOUT: patch_about(a.read(ABOUT), version)
+        VIDEO: m2.patch_video(a.read(VIDEO), VIDEO_SHA, True), ABOUT: patch_about(a.read(ABOUT), version),
+        **m2.extra_patches(a, 3)
     })
 
 
@@ -78,9 +79,13 @@ def recognized(current, original, patched):
         o = archive3.Archive(original)
         if c.namelist() != n.namelist() or [h for h, _ in c.table] != [h for h, _ in n.table]:
             return False
-        if any(c.read(name) != n.read(name) for name in c.namelist() if name not in (ABOUT, VIDEO)):
+        legacy = m.sha(c.read(VIDEO)) in (
+            'f23bb178f6928ada7c1e89afb4e6ac55d2830be001251b90213fb95ce2b1cbb1',
+            'a66a77c376414a90b5ffee5c00479ca91d7b8986c054931aab6c325768555aca')
+        expected = o if legacy else n
+        if any(c.read(name) != expected.read(name) for name in c.namelist() if name not in (ABOUT, VIDEO)):
             return False
-        if c.read(VIDEO) != n.read(VIDEO) and m.sha(c.read(VIDEO)) != 'f23bb178f6928ada7c1e89afb4e6ac55d2830be001251b90213fb95ce2b1cbb1':
+        if c.read(VIDEO) != n.read(VIDEO) and not legacy:
             return False
         for v in re.findall(rb'InfinityFix ([0-9.]{5,32})\nMade by ApfelTeeSaft\x00', c.read(ABOUT)):
             if c.read(ABOUT) == patch_about(o.read(ABOUT), v.decode('ascii')):

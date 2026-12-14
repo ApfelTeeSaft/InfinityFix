@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 FIX = Path(sys.argv.pop(1)) if len(sys.argv) > 1 else None
 import menu_assets as m, menu_assets2 as m2, patcher, setup
-from test_native_menu import run
+from test_native_menu import run, check_sequel_menus
 
 
 class Tests(unittest.TestCase):
@@ -25,11 +25,12 @@ class Tests(unittest.TestCase):
         out = m2.build(self.menu)
         old = zipfile.ZipFile(io.BytesIO(self.menu))
         new = zipfile.ZipFile(io.BytesIO(out))
-        self.assertEqual({n for n in old.namelist() if old.read(n) != new.read(n)}, {m2.VIDEO, m2.ABOUT})
+        self.assertEqual({n for n in old.namelist() if old.read(n) != new.read(n)}, {m2.VIDEO, m2.ABOUT, *m2.MENU_NAMES})
         self.assertTrue(m2.recognized(m2.build(self.menu, '0.8.1'), self.menu, out))
         self.assertIsNone(new.testzip())
         p = m.Reader(new.read(m2.VIDEO)).parse()
         self.assertEqual(m.HEADER + m.encode(p), new.read(m2.VIDEO))
+        check_sequel_menus(self, new, 2)
         about = m.Reader(new.read(m2.ABOUT)).parse()
         self.assertIn(
             'Made by ApfelTeeSaft',

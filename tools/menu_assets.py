@@ -27,14 +27,30 @@ OPTIONS = [
     (8, 'Export Toy Boxes', [(0, 'Ready'), (1, 'Open exporter')]),
     (9, 'Skip startup logos', [(0, 'Off'), (1, 'On')]),
     (10, 'Anisotropic filtering', [(0, 'Game default'), (2, '2x'), (4, '4x'), (8, '8x'), (16, '16x')]),
-    (11, 'Mute unfocused', [(0, 'Off'), (1, 'On')])
+    (11, 'Mute when unfocused', [(0, 'Off'), (1, 'On')]),
+    (12, 'Import Toy Boxes', [(0, 'Ready'), (1, 'Open importer')])
 ]
-ROWS = [(cat, value, label) for cat, title, choices in OPTIONS for value, label in choices]
-MENU_ENTRIES = [
-    (2, 'Display mode'), (3, 'VSync'), (1, 'FPS limit'), (5, 'Controller input'),
-    (6, 'Background FPS'), (7, 'FPS counter'), (8, 'Export Toy Boxes'),
-    (9, 'Skip startup logos'), (10, 'Anisotropic filtering'), (11, 'Mute unfocused')
-]
+VIDEO_CATS = (2, 3, 1, 6, 7, 9, 10)
+GROUPS = {
+    20: ('Video', VIDEO_CATS, 'Change resolution', None),
+    21: ('Audio', (11,), 'Audio settings', 'SettingsAudio'),
+    22: ('Controls', (5,), 'Controller settings', 'SettingsControls'),
+    23: ('Toy Box backups', (8, 12), None, None)
+}
+MENU_ENTRIES = [(20, 'Scn_ChangeResolution'), (21, 'Scn_AV_Options'),
+                (22, 'Scn_Controls_Options'), (23, 'Toy Box backups')]
+
+
+def group_rows(group):
+    _, cats, _, _ = GROUPS[group]
+    for cat, title, choices in OPTIONS:
+        if cat not in cats:
+            continue
+        if cat in (8, 12):
+            yield cat, 1, title
+        else:
+            for value, label in choices:
+                yield cat, value, title + ': ' + label
 
 
 def sha(b):
@@ -199,8 +215,7 @@ def add_entries(p, at, pause=False):
     g = a.guard(1)
     if pause:
         insert_row(a, 'Scn_ChangeResolution')
-    for _, title in MENU_ENTRIES:
-        insert_row(a, title)
+    insert_row(a, 'Toy Box backups')
     a.end(g)
     a.insert(at)
 
@@ -212,7 +227,7 @@ def menu_navigation(p, pause=False):
     a.x('LOADK', 1, 0)
     a.x('SETGLOBAL', 1, CATEGORY)
     g = a.guard(1)
-    for cat, title in ([(0, 'Scn_ChangeResolution')] if pause else []) + MENU_ENTRIES:
+    for cat, title in MENU_ENTRIES:
         a.e('GETTABLE', 1, 0, a.rk('closeOption'))
         a.e('EQ', 0, 1, a.rk(title))
         skip = a.branch()
@@ -267,12 +282,14 @@ def patch_script(b):
     q['code'][7] = jmp(35 - 8)
     a = Asm(q)
     g = a.guard(1)
-    for cat, title, choices in OPTIONS:
-        skip = category_guard(a, 1, cat)
+    for group, (title, cats, extra, target) in GROUPS.items():
+        skip = category_guard(a, 1, group)
         a.e('GETTABLE', 1, 0, a.rk('DataProvider'))
         a.e('NEWTABLE', 2, 0, 0)
         a.e('SETTABLE', 1, a.rk('MenuOptions'), 2)
-        for _, label in choices:
+        if extra:
+            insert_row(a, extra)
+        for _, _, label in group_rows(group):
             insert_row(a, label)
         a.e('GETTABLE', 1, 0, a.rk('DataProvider'))
         a.e('GETTABLE', 1, 1, a.rk('MenuOptions'))
@@ -282,8 +299,8 @@ def patch_script(b):
     a.insert(0)
     a = Asm(p['p'][7])
     g = a.guard(1)
-    for cat, title in MENU_ENTRIES:
-        skip = category_guard(a, 1, cat)
+    for group, (title, cats, extra, target) in GROUPS.items():
+        skip = category_guard(a, 1, group)
         a.e('SELF', 1, 0, a.rk('CallFlashFunction'))
         a.x('LOADK', 3, '_root.SetMenuTitle')
         a.x('LOADK', 4, title)
@@ -294,9 +311,29 @@ def patch_script(b):
     a.insert(1)
     a = Asm(p['p'][12])
     g = a.guard(2)
-    for cat, title, choices in OPTIONS:
-        category_skip = category_guard(a, 2, cat)
-        for val, label in choices:
+    for group, (title, cats, extra, target) in GROUPS.items():
+        category_skip = category_guard(a, 2, group)
+        if extra:
+            a.e('EQ', 0, 1, a.rk(extra))
+            skip = a.branch()
+            if target:
+                a.e('SELF', 2, 0, a.rk('AddScreen'))
+                a.x('LOADK', 4, target)
+                a.e('CALL', 2, 3, 1)
+            else:
+                a.x('LOADK', 2, 0)
+                a.x('SETGLOBAL', 2, CATEGORY)
+                a.e('SELF', 2, 0, a.rk('CallFlashFunction'))
+                a.x('LOADK', 4, '_root.SetMenuTitle')
+                a.x('LOADK', 5, 'Scn_ChangeResolution')
+                a.e('CALL', 2, 4, 1)
+                a.e('SELF', 2, 0, a.rk('CallFlashFunction'))
+                a.x('LOADK', 4, '_root.Rebuild')
+                a.x('LOADK', 5, '')
+                a.e('CALL', 2, 4, 1)
+            a.e('RETURN', 0, 1)
+            a.end(skip)
+        for cat, val, label in group_rows(group):
             a.e('EQ', 0, 1, a.rk(label))
             skip = a.branch()
             a.x('GETGLOBAL', 2, 'UI_ApplyResolutionChange')
@@ -315,9 +352,11 @@ def patch_script(b):
     a.insert(0)
     a = Asm(p['p'][15])
     g = a.guard(2)
-    for cat, title, choices in OPTIONS:
-        category_skip = category_guard(a, 2, cat)
-        for val, label in choices:
+    for group in GROUPS:
+        category_skip = category_guard(a, 2, group)
+        for cat, val, label in group_rows(group):
+            if cat in (8, 12):
+                continue
             a.e('EQ', 0, 1, a.rk(label))
             skip = a.branch()
             a.query(2, cat)
@@ -428,6 +467,12 @@ V05_HASHES = {
 }
 
 
+V11_HASHES = {
+    SCRIPT: 'f2efad72321915975dd31d419029a11264f06b4e0f270875f2f4dd97360d800a',
+    PAUSE: '092f029547b9476c7ebf6199116ab8463867998a7a8e1adc0d090b86c31474db',
+    FRONT: 'cb5962eb712ad85e8e88dd1afbc631b82607c1e79ac8e89611ecc255d0a03e0e'
+}
+
 def recognized(current, original, patched):
     if current in (original, patched):
         return True
@@ -440,8 +485,9 @@ def recognized(current, original, patched):
             hashes = {name: sha(c.read(name)) for name in c.namelist()}
             if all((hashes[name] == sha(n.read(name)) for name in hashes)) or any((all((hashes[name] == legacy.get(name, sha(o.read(name))) for name in hashes)) for legacy in (LEGACY_HASHES, V04_HASHES, V05_HASHES))):
                 return True
-            if not all(hashes[name] == sha(n.read(name)) for name in hashes if name != ABOUT) and not all(
-                hashes[name] == V05_HASHES.get(name, sha(o.read(name))) for name in hashes if name != ABOUT
+            if not all(hashes[name] == sha(n.read(name)) for name in hashes if name != ABOUT) and not any(
+                all(hashes[name] == legacy.get(name, sha(o.read(name))) for name in hashes if name != ABOUT)
+                for legacy in (V05_HASHES, V11_HASHES)
             ):
                 return False
             for v in re.findall(rb'\nInfinityFix ([0-9.]{5,32})\nMade by ApfelTeeSaft\x00', c.read(ABOUT)):

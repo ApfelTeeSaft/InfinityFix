@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 FIX = Path(sys.argv.pop(1)) if len(sys.argv) > 1 else None
 import archive3, menu_assets as m, menu_assets2 as m2, menu_assets3 as m3, patcher, setup, prompt_assets
-from test_native_menu import run
+from test_native_menu import run, check_sequel_menus
 
 
 class Tests(unittest.TestCase):
@@ -62,10 +62,11 @@ class Tests(unittest.TestCase):
         self.fixture()
         old = archive3.Archive(self.menu)
         new = archive3.Archive(m3.build(self.menu))
-        self.assertEqual({n for n in old.namelist() if old.read(n) != new.read(n)}, {m3.VIDEO, m3.ABOUT})
+        self.assertEqual({n for n in old.namelist() if old.read(n) != new.read(n)}, {m3.VIDEO, m3.ABOUT, *m2.MENU_NAMES})
         self.assertTrue(m3.recognized(m3.build(self.menu, '0.8.9'), self.menu, m3.build(self.menu)))
         p = m.Reader(new.read(m3.VIDEO)).parse()
         self.assertEqual(m.HEADER + m.encode(p), new.read(m3.VIDEO))
+        check_sequel_menus(self, new, 3)
         values = {cat: choices[0][0] for cat, _, _, choices in m2.ROWS}
         res = [(2560, 1440), (1920, 1080), (1024, 768), (2560, 1080), (3840, 2160)]
 

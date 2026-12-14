@@ -66,6 +66,7 @@ int current(int cat)
         return v == 15 || v == 30 || v == 60 ? v : 0;
     }
     case 8:
+    case 12:
         return 0;
     case 9:
         return GetPrivateProfileIntW(L"Graphics", L"SkipStartupLogos", 0, ini.c_str()) != 0;
@@ -138,6 +139,10 @@ bool save(int cat, int val)
         if (val == 1)
             QualityOfLife::OpenExporter();
         return val == 0 || val == 1;
+    case 12:
+        if (val == 1)
+            QualityOfLife::OpenImporter();
+        return val == 0 || val == 1;
     case 7:
         if (val != 0 && val != 1)
             return false;
@@ -157,7 +162,7 @@ bool save(int cat, int val)
 int __fastcall get(void *self, void *, void *L)
 {
     int i = integer(L, 1);
-    if (i <= magic && i >= magic - 11)
+    if (i <= magic && i >= magic - 12)
     {
         if (i == magic && !handshakeLogged.exchange(true))
             log("Native menu script handshake confirmed");
@@ -171,11 +176,11 @@ int __fastcall get(void *self, void *, void *L)
 int __fastcall apply(void *self, void *, void *L)
 {
     int w = integer(L, 1);
-    if (w < magic && w >= magic - 11)
+    if (w < magic && w >= magic - 12)
     {
         int val = integer(L, 2);
         bool ok = save(magic - w, val);
-        if (magic - w != 8)
+        if (magic - w != 8 && magic - w != 12)
             log(ok ? "Native menu: setting saved (restart required)" : "Native menu: failed to save setting");
         boolean(L, ok ? 1 : 0);
         return 1;
@@ -186,7 +191,7 @@ int __fastcall apply(void *self, void *, void *L)
 int __fastcall get2(void *self, void *, void *L)
 {
     int i = integer(L, 1);
-    if (i < magic && i >= magic - 11)
+    if (i < magic && i >= magic - 12)
     {
         pushInt(L, current(magic - i));
         return 1;
@@ -197,10 +202,10 @@ int __fastcall get2(void *self, void *, void *L)
 int __fastcall apply2(void *self, void *, void *L)
 {
     int w = integer(L, 1);
-    if (w < magic && w >= magic - 11)
+    if (w < magic && w >= magic - 12)
     {
         bool ok = save(magic - w, integer(L, 2));
-        if (magic - w != 8)
+        if (magic - w != 8 && magic - w != 12)
             log(ok ? "Native menu: setting saved (restart required)" : "Native menu: failed to save setting");
         return 0;
     }
