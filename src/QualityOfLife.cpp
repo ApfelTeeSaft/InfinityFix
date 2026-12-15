@@ -187,14 +187,16 @@ void Tick(HWND, bool focused)
         OpenExporter();
     previousKey = key;
     const ULONGLONG now = GetTickCount64();
-    if (muteUnfocused && now - lastAudio >= 500)
+    if (now - lastAudio >= 500)
     {
         lastAudio = now;
-        if (!focused || !originalMute.empty())
+        muteUnfocused = GetPrivateProfileIntW(L"Graphics", L"MuteUnfocused", 0, iniPath.c_str()) != 0;
+        const bool audible = focused || !muteUnfocused;
+        if (!audible || !originalMute.empty())
         {
             try
             {
-                updateAudio(focused);
+                updateAudio(audible);
             }
             catch (...)
             {

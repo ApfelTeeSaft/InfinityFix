@@ -28,9 +28,17 @@ OPTIONS = [
     (9, 'Skip startup logos', [(0, 'Off'), (1, 'On')]),
     (10, 'Anisotropic filtering', [(0, 'Game default'), (2, '2x'), (4, '4x'), (8, '8x'), (16, '16x')]),
     (11, 'Mute when unfocused', [(0, 'Off'), (1, 'On')]),
-    (12, 'Import Toy Boxes', [(0, 'Ready'), (1, 'Open importer')])
+    (12, 'Import Toy Boxes', [(0, 'Ready'), (1, 'Open importer')]),
+    (13, 'FOV offset', [(0, 'Game default'), (-10, '-10 degrees'), (-5, '-5 degrees'),
+                        (5, '+5 degrees'), (10, '+10 degrees'), (15, '+15 degrees'), (20, '+20 degrees')]),
+    (14, 'Aspect FOV (test)', [(0, 'Game default'), (1, 'Horizontal correction')]),
+    (15, 'HUD scale', [(100, '100%'), (90, '90%'), (80, '80%'), (75, '75%')]),
+    (16, 'HUD safe zone', [(0, 'Off'), (5, '5% inset'), (10, '10% inset')]),
+    (17, 'HUD framing', [(0, 'Game default'), (1, 'Centered 16:9')]),
+    (18, 'Movie framing', [(0, 'Game default'), (1, 'Centered 16:9')]),
+    (19, 'Live desktop changes (test)', [(0, 'Off'), (1, 'On')])
 ]
-VIDEO_CATS = (2, 3, 1, 6, 7, 9, 10)
+VIDEO_CATS = (2, 3, 1, 6, 7, 9, 10, 13, 14, 15, 16, 17, 18, 19)
 GROUPS = {
     20: ('Video', VIDEO_CATS, 'Change resolution', None),
     21: ('Audio', (11,), 'Audio settings', 'SettingsAudio'),
@@ -473,6 +481,27 @@ V11_HASHES = {
     FRONT: 'cb5962eb712ad85e8e88dd1afbc631b82607c1e79ac8e89611ecc255d0a03e0e'
 }
 
+V12_PREVIEW_HASHES = {
+    SCRIPT: '02c001e195ef93dd1189c1bcc32b436b72f4b8daffffcc3587363ecf9d5c2ffe',
+    PAUSE: 'c77370699c1917124ebe2019525a57a6dc4fb47b189c9e94fad23273099841d3',
+    FRONT: '6ddbb789d002952503c430c72f12d989fe6496bbf384028fb62512ff176a5c08'
+}
+
+
+V12_CAMERA_HASHES = {
+    SCRIPT: '59c26b7472de5a28efa16e8a0be37e59ae912ed4c7aa3684d3289317b6fbac0a',
+    PAUSE: 'c77370699c1917124ebe2019525a57a6dc4fb47b189c9e94fad23273099841d3',
+    FRONT: '6ddbb789d002952503c430c72f12d989fe6496bbf384028fb62512ff176a5c08'
+}
+
+
+V12_HUD_HASHES = {
+    SCRIPT: 'ea72038d13eda57883cf62f096c9ce9660bc074bdca4c4f04ec9b3ac63817863',
+    PAUSE: 'c77370699c1917124ebe2019525a57a6dc4fb47b189c9e94fad23273099841d3',
+    FRONT: '6ddbb789d002952503c430c72f12d989fe6496bbf384028fb62512ff176a5c08'
+}
+
+
 def recognized(current, original, patched):
     if current in (original, patched):
         return True
@@ -487,7 +516,7 @@ def recognized(current, original, patched):
                 return True
             if not all(hashes[name] == sha(n.read(name)) for name in hashes if name != ABOUT) and not any(
                 all(hashes[name] == legacy.get(name, sha(o.read(name))) for name in hashes if name != ABOUT)
-                for legacy in (V05_HASHES, V11_HASHES)
+                for legacy in (V05_HASHES, V11_HASHES, V12_PREVIEW_HASHES, V12_CAMERA_HASHES, V12_HUD_HASHES)
             ):
                 return False
             for v in re.findall(rb'\nInfinityFix ([0-9.]{5,32})\nMade by ApfelTeeSaft\x00', c.read(ABOUT)):

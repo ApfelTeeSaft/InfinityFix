@@ -15,6 +15,8 @@ import menu_assets3
 import prompt_assets
 import steam_discovery
 import save_backups
+import dxvk
+import display_trial
 from version import VERSION
 ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = ROOT.parent
@@ -258,6 +260,7 @@ def install(exe, dll, with_sdl=False, public_icons=False, prompt_pack=None, comp
             changes.append((oldbackup, old.read_bytes()))
         changes.append((old, dll_data))
         changes.append((game / 'InfinityFixBackups.py', (ROOT / 'save_backups.py').read_bytes()))
+        changes.append((game / 'InfinityFixDisplayTrial.py', (ROOT / 'display_trial.py').read_bytes()))
         runtime = '[Runtime]\r\nPython=' + sys.executable + '\r\n'
         changes.append((game / 'InfinityFixRuntime.ini', runtime.encode('utf-16')))
 
@@ -298,6 +301,12 @@ def install(exe, dll, with_sdl=False, public_icons=False, prompt_pack=None, comp
 def restore(exe):
     records = list(pairs(exe))
     ui, _, _, _, original_ui = ui_record(exe.parent, game_profile(exe))
+    if (exe.parent / dxvk.MANIFEST).exists() or any(j.exists() for j in display_trial.journal_paths(exe.parent / 'InfinityFix.ini')):
+        save_backups.require_closed()
+        if (exe.parent / dxvk.MANIFEST).exists():
+            dxvk.tracked(exe.parent, game_profile(exe))
+        display_trial.revert(exe.parent / 'InfinityFix.ini')
+        dxvk.remove(exe.parent, game_profile(exe))
     commit([(path, original) for path, backup, current, original, patched in records] + [(ui, original_ui)])
     print('Original EXE, presentation and UI archives restored. Backups, INI, DLL and generated icons retained (inactive).')
 
@@ -317,8 +326,13 @@ def status(exe):
             'Active on-disk profile:', active, '; scale:', data.get('scale'), 'x; Xelu source images used:',
             data.get('public_count', 0)
         )
-    for name in ('InfinityFix.dll', 'InfinityFix.ini', 'SDL2.dll', 'InfinityFixControllerAssets', 'InfinityFixBackups.py', 'InfinityFixRuntime.ini'):
+    for name in ('InfinityFix.dll', 'InfinityFix.ini', 'SDL2.dll', 'InfinityFixControllerAssets', 'InfinityFixBackups.py', 'InfinityFixDisplayTrial.py', 'InfinityFixRuntime.ini'):
         print(name + ': ' + ('present' if (exe.parent / name).exists() else 'missing'))
+    if (exe.parent / dxvk.MANIFEST).exists():
+        dxvk.tracked(exe.parent, game_profile(exe))
+        print('DXVK: managed installation present')
+    if any(j.exists() for j in display_trial.journal_paths(exe.parent / 'InfinityFix.ini')):
+        print('Display trial: confirmation or recovery pending')
 
 
 def installation_dll():

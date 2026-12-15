@@ -2,6 +2,8 @@
 #define NOMINMAX
 #include "NativeMenu.h"
 #include "QualityOfLife.h"
+#include "RuntimePolicy.h"
+#include "DisplayRecovery.h"
 #include <cstdint>
 #include <atomic>
 #include <cstring>
@@ -21,6 +23,7 @@ BYTE *base{};
 std::wstring ini;
 Logger log{};
 std::atomic<bool> handshakeLogged{false};
+int gameEdition = 1;
 Callback originalGet{}, originalApply{}, originalCount{};
 using PushInt = void(__cdecl *)(void *, int);
 PushInt pushInt{};
@@ -75,6 +78,20 @@ int current(int cat)
         int v = static_cast<int>(GetPrivateProfileIntW(L"Graphics", L"Anisotropy", 0, ini.c_str()));
         return v == 2 || v == 4 || v == 8 || v == 16 ? v : 0;
     }
+    case 13:
+        return RuntimePolicy::ValidFovOffset(static_cast<int>(GetPrivateProfileIntW(L"Graphics", L"FOVOffset", 0, ini.c_str())));
+    case 14:
+        return GetPrivateProfileIntW(L"Graphics", L"AspectFOV", 0, ini.c_str()) == 1;
+    case 15:
+        return RuntimePolicy::ValidHudScale(static_cast<int>(GetPrivateProfileIntW(L"Graphics", L"HUDScale", 100, ini.c_str())));
+    case 16:
+        return RuntimePolicy::ValidHudInset(static_cast<int>(GetPrivateProfileIntW(L"Graphics", L"HUDSafeZone", 0, ini.c_str())));
+    case 17:
+        return GetPrivateProfileIntW(L"Graphics", L"HUDCenter", 0, ini.c_str()) == 1;
+    case 18:
+        return GetPrivateProfileIntW(L"Graphics", L"MovieFraming", 0, ini.c_str()) == 1;
+    case 19:
+        return GetPrivateProfileIntW(L"Graphics", L"LiveDisplayChanges", 0, ini.c_str()) == 1;
     case 11:
         return GetPrivateProfileIntW(L"Graphics", L"MuteUnfocused", 0, ini.c_str()) != 0;
     case 7:
@@ -99,6 +116,10 @@ bool save(int cat, int val)
         break;
     case 2:
         if (val < 0 || val >= static_cast<int>(std::size(windows)))
+            return false;
+        if (val == current(cat))
+            return true;
+        if (!DisplayRecovery::Stage())
             return false;
         key = L"WindowMode";
         value = windows[val];
@@ -130,6 +151,37 @@ bool save(int cat, int val)
             return false;
         key = L"Anisotropy";
         break;
+    case 13:
+        if (RuntimePolicy::ValidFovOffset(val) != val)
+            return false;
+        key = L"FOVOffset";
+        break;
+    case 14:
+        if (val != 0 && val != 1)
+            return false;
+        key = L"AspectFOV";
+        break;
+    case 15:
+        if (RuntimePolicy::ValidHudScale(val) != val)
+            return false;
+        key = L"HUDScale";
+        break;
+    case 16:
+        if (RuntimePolicy::ValidHudInset(val) != val)
+            return false;
+        key = L"HUDSafeZone";
+        break;
+    case 17:
+        if (val != 0 && val != 1)
+            return false;
+        key = L"HUDCenter";
+        break;
+    case 18:
+    case 19:
+        if (val != 0 && val != 1)
+            return false;
+        key = cat == 18 ? L"MovieFraming" : L"LiveDisplayChanges";
+        break;
     case 11:
         if (val != 0 && val != 1)
             return false;
@@ -156,13 +208,57 @@ bool save(int cat, int val)
         _snwprintf_s(text, std::size(text), _TRUNCATE, L"%d", val);
         value = text;
     }
-    return WritePrivateProfileStringW(section, key, value, ini.c_str()) != FALSE;
+    const bool saved = WritePrivateProfileStringW(section, key, value, ini.c_str()) != FALSE;
+    if (saved && cat == 2 && current(19))
+        DisplayRecovery::QueueLive();
+    return saved;
+}
+
+int desktopResolution(int width, int height)
+{
+    if (!current(19) || (current(2) != 1 && current(2) != 2) || width < 640 || height < 480 ||
+        width > 16384 || height > 16384)
+        return 0;
+    if (!DisplayRecovery::Stage())
+    {
+        log("Resolution change refused: display trial already active");
+        return -1;
+    }
+    wchar_t w[16]{}, h[16]{};
+    _snwprintf_s(w, std::size(w), _TRUNCATE, L"%d", width);
+    _snwprintf_s(h, std::size(h), _TRUNCATE, L"%d", height);
+    if (WritePrivateProfileStringW(L"Graphics", L"Width", w, ini.c_str()) &&
+        WritePrivateProfileStringW(L"Graphics", L"Height", h, ini.c_str()))
+    {
+        DisplayRecovery::QueueLive();
+        log("Native menu: desktop resolution trial queued");
+        return 1;
+    }
+    log("Native menu: desktop resolution save failed; recovery journal retained");
+    return -1;
+}
+
+const char *savedMessage(int cat, bool ok)
+{
+    if (!ok)
+        return "Native menu: failed to save setting";
+    if (cat == 2)
+        return "Native menu: display setting saved (desktop trial or restart)";
+    if (cat == 13 || cat == 14)
+        return "Native menu: camera setting saved (next camera update)";
+    if (cat == 18)
+        return "Native menu: movie framing saved (next movie submission)";
+    if (cat == 19)
+        return "Native menu: live desktop trial preference saved";
+    if (cat == 1 || cat == 6 || cat == 7 || cat == 11 || (cat == 3 && gameEdition == 3))
+        return "Native menu: setting saved (live)";
+    return "Native menu: setting saved (restart required)";
 }
 
 int __fastcall get(void *self, void *, void *L)
 {
     int i = integer(L, 1);
-    if (i <= magic && i >= magic - 12)
+    if (i <= magic && i >= magic - 19)
     {
         if (i == magic && !handshakeLogged.exchange(true))
             log("Native menu script handshake confirmed");
@@ -176,14 +272,23 @@ int __fastcall get(void *self, void *, void *L)
 int __fastcall apply(void *self, void *, void *L)
 {
     int w = integer(L, 1);
-    if (w < magic && w >= magic - 12)
+    if (w < magic && w >= magic - 19)
     {
         int val = integer(L, 2);
         bool ok = save(magic - w, val);
         if (magic - w != 8 && magic - w != 12)
-            log(ok ? "Native menu: setting saved (restart required)" : "Native menu: failed to save setting");
+            log(savedMessage(magic - w, ok));
         boolean(L, ok ? 1 : 0);
         return 1;
+    }
+    if (w >= 640)
+    {
+        const int result = desktopResolution(w, integer(L, 2));
+        if (result)
+        {
+            boolean(L, result > 0 ? 1 : 0);
+            return 1;
+        }
     }
     return originalApply(self, L);
 }
@@ -191,7 +296,7 @@ int __fastcall apply(void *self, void *, void *L)
 int __fastcall get2(void *self, void *, void *L)
 {
     int i = integer(L, 1);
-    if (i < magic && i >= magic - 12)
+    if (i < magic && i >= magic - 19)
     {
         pushInt(L, current(magic - i));
         return 1;
@@ -202,13 +307,15 @@ int __fastcall get2(void *self, void *, void *L)
 int __fastcall apply2(void *self, void *, void *L)
 {
     int w = integer(L, 1);
-    if (w < magic && w >= magic - 12)
+    if (w < magic && w >= magic - 19)
     {
         bool ok = save(magic - w, integer(L, 2));
         if (magic - w != 8 && magic - w != 12)
-            log(ok ? "Native menu: setting saved (restart required)" : "Native menu: failed to save setting");
+            log(savedMessage(magic - w, ok));
         return 0;
     }
+    if (w >= 640 && desktopResolution(w, integer(L, 2)))
+        return 0;
     return originalApply(self, L);
 }
 
@@ -247,6 +354,7 @@ bool operand(DWORD rva, DWORD fn)
 
 bool Initialize(BYTE *image, const std::wstring &settings, Logger logger, int edition)
 {
+    gameEdition = edition;
     base = image;
     ini = settings;
     log = logger;

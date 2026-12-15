@@ -7,13 +7,22 @@ Modern PC compatibility and quality-of-life improvements for Disney Infinity Gol
 - Expanded resolution selection, including monitor-reported high-resolution and ultrawide modes, sorted numerically.
 - Windowed, borderless windowed and exclusive fullscreen modes, with monitor selection for windowed modes and supported exclusive fullscreen refresh rates.
 - Selectable 30, 60, 120, 144, 165 and 240 FPS presentation limits, uncapped presentation, configurable VSync and a separate background FPS limit.
-- Optional anisotropic filtering, window-title FPS counter, DPI awareness, startup logo skipping and muting when unfocused.
+- Optional anisotropic filtering, in-game FPS counter, DPI awareness, startup logo skipping and muting when unfocused.
 - Native settings menu integration and safe graphics startup using `-infinityfix-safe`.
 - Modern Xbox, PlayStation, keyboard and mouse button prompts, using Xelu's CC0 artwork and fallback glyphs. Sequel textures retain native canvas sizes for HUD compatibility; 1.0 uses HD replacements.
 - Native Xbox controller support and automatic PlayStation detection and Xbox-compatible input mapping via SDL2.
-- Toy Box export from the in-game settings menu, or Ctrl+Shift+F10, and offline import through the installer.
+- Toy Box export and import from the in-game settings menu, or through the installer. Native Windows file and folder selection; imports complete with the game closed.
 - Automatic daily save backups with configurable retention and recovery backups before updates and profile restores.
 - Single installer with automatic Steam library detection, individual or all-game installation, updates and original-file restoration.
+
+- Optional relative native camera FOV offset (-10 to +20 degrees), applied at the next camera projection update. Opt-in horizontal aspect compensation for non-16:9 output; the native camera axis still requires validation.
+- Opt-in HUD framing, scale and safe-zone inset for selected full-screen HUD movies. Menus, reticles and split-screen layouts are excluded.
+- Live FPS limit, background FPS limit, in-game FPS counter and background muting. VSync updates live in 3.0; 1.0/2.0 use the new VSync setting at the next native device reset or restart.
+- Deadline-based frame pacing with a high-resolution waitable timer on supported Windows versions.
+- Aspect-ratio filters and resolution-specific refresh rates in the graphics editor; optional per-monitor V2 DPI awareness.
+- Reversible display trials with a 15-second confirmation dialog and recovery on the next launch. Opt-in native desktop resizing and live rollback where the engine supports it.
+- Optional centered 16:9 framing for supported prerecorded Bink movie quads.
+- Optional DXVK installer for user-provided 32-bit libraries, with conflict checks and removal of managed files.
 
 ## Supported games - PC Steam Gold Edition
 

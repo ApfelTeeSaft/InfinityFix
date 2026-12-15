@@ -144,6 +144,7 @@ class Tests(unittest.TestCase):
                 self.assertTrue({
                     'setup.bat', 'VERSION', 'README.md', 'tools/setup.py', 'tools/runtime/InfinityFix.dll',
                     'tools/runtime/SDL2.dll', 'tools/runtime/SDL-LICENSE.txt', 'docs/LICENSE-ICONS.txt',
+                    'tools/display_trial.py', 'tools/dxvk.py',
                     'tools/save_backups.py'
                 } <= names)
                 self.assertFalse(any((n.startswith(('tools/ci/', 'tools/tests/', 'src/')) for n in names)))

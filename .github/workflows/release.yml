@@ -41,6 +41,10 @@ jobs:
         run: python tools/tests/test_glyph_layout.py
       - name: Test Toy Box backups
         run: python tools/tests/test_save_backups.py
+      - name: Test modern display tooling
+        run: python tools/tests/test_display_tools.py
+      - name: Test runtime guard policy
+        run: python tools/tests/test_logo_guards.py
       - name: Test 3.0 archive support
         run: python tools/tests/test_sequel3.py
       - name: Prepare offline release package

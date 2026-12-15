@@ -9,7 +9,7 @@ ROOT_FILES = ('VERSION', 'setup.bat', 'README.md', 'docs/LICENSE-ICONS.txt')
 FILES = (
     'version.py', 'setup.py', 'steam_discovery.py', 'settings.py', 'InfinityFix.ini', 'patcher.py',
     'menu_assets.py', 'menu_assets2.py', 'menu_assets3.py', 'archive3.py', 'prompt_assets.py',
-    'public_icons.py', 'generate_icons.py', 'setup_sdl.ps1', 'save_backups.py'
+    'public_icons.py', 'generate_icons.py', 'setup_sdl.ps1', 'save_backups.py', 'display_trial.py', 'dxvk.py'
 )
 
 

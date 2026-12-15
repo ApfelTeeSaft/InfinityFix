@@ -71,6 +71,88 @@ class Tests(unittest.TestCase):
                     reset = bytes.fromhex('c7868403000000000000' if game == 2 else 'c7464400000000')
                     self.assertEqual(at(0x2c1b74 if game == 2 else 0x27ed7e, len(reset)), reset)
 
+    def test_camera_projection_guards(self):
+        if FIXTURE is None:
+            self.skipTest('Original and dump executables are only used locally')
+        table = rows('cameraProjections', 'CameraProjection')
+        self.assertEqual(len(table), 3)
+        getter = bytes.fromhex('8b108bc88b4208ffd0d95c2408')
+        expected_vtables = [(0x85ac00, 0, 0), (0x84a2e0, 0, 0), (0xbc37d0, 0x14bc120, 0x9b0a90)]
+        for game, (update, resolver, ride, target, track) in enumerate(table, 1):
+            for suffix in ('', '_dump'):
+                with self.subTest(game=game, suffix=suffix):
+                    _, image, at = fixture(game, suffix)
+                    entry = bytes.fromhex('5156578bf9' if game == 1 else '5156578bf1')
+                    self.assertEqual(at(update, len(entry)), entry)
+                    self.assertEqual(at(update + 5, 1), b'\xe8')
+                    self.assertEqual(update + 10 + int.from_bytes(at(update + 6, 4), 'little', signed=True), resolver)
+                    self.assertEqual(at(update + 10, len(getter)), getter)
+                    for vtable, expected in zip((ride, target, track), expected_vtables[game - 1]):
+                        if vtable:
+                            self.assertEqual(int.from_bytes(at(vtable, 4), 'little'), image + expected)
+
+    def test_hud_viewport_guards(self):
+        if FIXTURE is None:
+            self.skipTest('Original and dump executables are only used locally')
+        table = rows('hudProfiles', 'HudViewportProfile')
+        self.assertEqual(len(table), 3)
+        setter = bytes.fromhex('558bec83e4f083ec3453568b75088bd98d43508bd657b934000000')
+        getter = bytes.fromhex('8b4124c3')
+        viewport_getter = bytes.fromhex('56578b7c240c8d7150b90d000000f3a55f5ec20400')
+        for game, (movie, target, definition, url, get, viewport, advance, offset) in enumerate(table, 1):
+            for suffix in ('', '_dump'):
+                with self.subTest(game=game, suffix=suffix):
+                    _, image, at = fixture(game, suffix)
+                    for slot, function in ((48, target), (4, get), (52, viewport), (96, advance)):
+                        self.assertEqual(int.from_bytes(at(movie + slot, 4), 'little'), image + function)
+                    self.assertEqual(int.from_bytes(at(definition + 48, 4), 'little'), image + url)
+                    self.assertEqual(at(target, len(setter)), setter)
+                    self.assertEqual(at(get, len(getter)), getter)
+                    self.assertEqual(at(viewport, len(viewport_getter)), viewport_getter)
+                    self.assertEqual(at(advance, 9), bytes.fromhex('64a1000000006aff68'))
+                    self.assertEqual(at(advance + 75, 3), bytes.fromhex('c20c00'))
+                    url_code = bytes.fromhex('8b41') + bytes([offset]) + bytes.fromhex('8b480c8b51208b422483e0fc83c008c3')
+                    self.assertEqual(at(url, len(url_code)), url_code)
+
+    def test_hud_viewport_policy(self):
+        init = SOURCE.split('void __cdecl InfinityFixInitialize()', 1)[1]
+        self.assertIn('if (!safe)\n            installHudViewport(edition);', init)
+        install = SOURCE.split('bool installHudViewport(', 1)[1].split('bool installSequelLogoPlayback', 1)[0]
+        self.assertNotIn('cfg.hud', install)
+        hook = SOURCE.split('float __fastcall onHudAdvance(', 1)[1].split('bool installHudViewport', 1)[0]
+        self.assertIn('nativeGetViewport(movie, &current)', hook)
+        self.assertIn('nativeSetViewport(movie, &adjusted);', hook)
+        self.assertIn('return nativeAdvanceMovie(movie, delta, catchUp, capture);', hook)
+        self.assertIn('state.update(viewport, live.hudCenter.load()', SOURCE)
+        policy = (ROOT.parent / 'src/RuntimePolicy.h').read_text()
+        self.assertIn('!SameViewport(viewport, applied)', policy)
+        self.assertIn('live.hudScale.load()', SOURCE)
+
+    def test_camera_projection_policy(self):
+        init = SOURCE.split('void __cdecl InfinityFixInitialize()', 1)[1]
+        self.assertIn('if (!safe)\n            installCameraProjection(edition);', init)
+        hook = SOURCE.split('float __fastcall cameraReadNative(', 1)[1].split('__declspec(naked)', 1)[0]
+        self.assertIn('RuntimePolicy::AdjustedFov(original, offset)', hook)
+        self.assertIn('table == cameraProfile->ride', hook)
+        self.assertIn('const float original = getter(controller);', hook)
+        self.assertIn('return adjusted;', hook)
+        self.assertEqual(hook.count('getter(controller)'), 1)
+        self.assertNotIn('*angle =', hook)
+        self.assertIn('mov edx, edi', SOURCE)
+        self.assertIn('mov edx, esi', SOURCE)
+
+    def test_fps_overlay_policy(self):
+        self.assertNotIn('WM_SETTEXT', SOURCE)
+        self.assertNotIn('SetWindowText', SOURCE)
+        for signature in ('onPresent(', 'onPresentEx('):
+            hook = SOURCE.split('HRESULT WINAPI ' + signature, 1)[1].split('\n}', 1)[0]
+            self.assertIn('drawCounter9(d);', hook)
+            self.assertIn('g.record(hr);', hook)
+        hook = SOURCE.split('HRESULT WINAPI onPresent11(', 1)[1].split('\n}', 1)[0]
+        self.assertIn('drawCounter11(sc);', hook)
+        self.assertIn('DXGI_PRESENT_TEST', hook)
+        self.assertIn('fpsCounter.presented(now);', SOURCE)
+
     def test_native_desktop_guards(self):
         if FIXTURE is None:
             self.skipTest('Original and dump executables are only used locally')
@@ -124,6 +206,37 @@ class Tests(unittest.TestCase):
             self.assertEqual(at(0x7c66d, 7), bytes.fromhex('c7466400000000'))
             self.assertEqual(at(0x7c6d3, 6), b'\xff\x15' + (image + 0x16e32f0).to_bytes(4, 'little'))
             self.assertEqual(at(0x7c5fa, 3), bytes.fromhex('8b4604'))
+
+    def test_movie_quad_and_desktop_resize_guards(self):
+        if FIXTURE is None:
+            self.skipTest('Original and dump executables are only used locally')
+        movies = rows('movieQuadProfiles', 'MovieQuadProfile')
+        desktop = rows('desktopResizeProfiles', 'DesktopResizeProfile')
+        for edition, ((site, submit, initialize), (poll, target, _, _)) in enumerate(zip(movies, desktop), 1):
+            for suffix in ('', '_dump'):
+                _, _, at = fixture(edition, suffix)
+                for call, callee in ((site, submit), (site - 12, initialize), (poll, target)):
+                    self.assertEqual(at(call, 1), b'\xe8')
+                    self.assertEqual(call + 5 + int.from_bytes(at(call + 1, 4), 'little', signed=True), callee)
+                self.assertEqual(at(site - 15, 3), bytes.fromhex('51eb06'))
+                self.assertEqual(at(site + 11, 7), bytes.fromhex('83c40c6a005657'))
+                self.assertEqual(at(submit, 8), bytes.fromhex('8b44240c8b4c2408'))
+                self.assertEqual(at(initialize, 4), bytes.fromhex('f30f1005'))
+                self.assertEqual(at(poll - 3, 3), bytes.fromhex(('8b4f0c', '8b4f04', 'd08bce')[edition - 1]))
+                self.assertEqual(at(poll + 5, 5), bytes.fromhex('807e610074' if edition == 3 else '8b4c24185f'))
+                if edition == 3:
+                    self.assertEqual(at(poll + 15, 1), b'\xe8')
+                    self.assertEqual(poll + 20 + int.from_bytes(at(poll + 16, 4), 'little', signed=True), 0x7a320)
+
+    def test_desktop_trial_policy(self):
+        self.assertIn('DisplayRecovery::ActivateLive()', SOURCE)
+        self.assertIn('DisplayRecovery::ReadyLive()', SOURCE)
+        self.assertIn('DisplayRecovery::FinishLiveRollback()', SOURCE)
+        update = SOURCE.split('void updateDesktop(', 1)[1].split('void __fastcall pollDesktop', 1)[0]
+        self.assertIn('renderSize.load() == t.target', update)
+        self.assertIn('presentedFrames.load() != t.frame', update)
+        self.assertNotIn('ResizeBuffers(', update)
+        self.assertNotIn('->Reset(', update)
 
     def test_log_and_focus_policy(self):
         init = SOURCE.split('void __cdecl InfinityFixInitialize()', 1)[1]

@@ -209,7 +209,7 @@ class Tests(unittest.TestCase):
         calls = []
 
         def get(i):
-            if enabled and m.MAGIC - 12 <= i <= m.MAGIC:
+            if enabled and m.MAGIC - 19 <= i <= m.MAGIC:
                 return (values.get(m.MAGIC - i, 1), m.MAGIC)
             if i < 0:
                 return (0, 0)
@@ -220,7 +220,7 @@ class Tests(unittest.TestCase):
 
         def apply(w, h):
             calls.append((w, h))
-            if enabled and m.MAGIC - 12 <= w < m.MAGIC:
+            if enabled and m.MAGIC - 19 <= w < m.MAGIC:
                 if m.MAGIC - w not in (8, 12):
                     values[m.MAGIC - w] = h
                 return True

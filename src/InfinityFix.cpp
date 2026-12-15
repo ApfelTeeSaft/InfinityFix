@@ -5,6 +5,8 @@
 #include "NativeMenu.h"
 #include "QualityOfLife.h"
 #include "RuntimePolicy.h"
+#include "DisplayRecovery.h"
+#include "FpsOverlay.h"
 #include <shellapi.h>
 #include <d3d9.h>
 #include <d3d11.h>
@@ -44,13 +46,24 @@ enum class Window
 
 struct Settings
 {
-    bool expand = true, dpi = false;
+    bool expand = true;
+    int dpi = 0;
     int fps = 0, vsync = -1, backgroundFPS = 0;
-    int monitor = 0, refresh = 0, anisotropy = 0;
-    bool counter = false, skipLogos = false;
+    int monitor = 0, refresh = 0, anisotropy = 0, fovOffset = 0;
+    bool counter = false, skipLogos = false, aspectFov = false, hudCenter = false, movieFraming = false;
+    int hudScale = 100, hudInset = 0;
     U32 width = 0, height = 0;
     Window window = Window::Native;
 } cfg;
+
+struct LiveSettings
+{
+    std::atomic<int> fps{0}, backgroundFPS{0}, vsync{-1}, fovOffset{0};
+    std::atomic<bool> counter{false}, aspectFov{false}, movieFraming{false}, hudCenter{false};
+    std::atomic<int> hudScale{100}, hudInset{0};
+    std::atomic<ULONGLONG> lastRead{0};
+    bool enabled = false;
+} live;
 
 std::wstring ini, logfile;
 std::mutex logLock, hookLock;
@@ -100,21 +113,68 @@ int readInt(const wchar_t *key, int def)
     return static_cast<int>(GetPrivateProfileIntW(L"Graphics", key, def, ini.c_str()));
 }
 
-void readConfig()
+int validFPS(int value)
+{
+    return value == 30 || value == 60 || value == 120 || value == 144 || value == 165 || value == 240 ? value : 0;
+}
+
+int validBackgroundFPS(int value)
+{
+    return value == 15 || value == 30 || value == 60 ? value : 0;
+}
+
+int validVSync(int value)
+{
+    return value == 0 || value == 1 ? value : -1;
+}
+
+void initializeLive(bool safe)
+{
+    live.fps = cfg.fps;
+    live.backgroundFPS = cfg.backgroundFPS;
+    live.vsync = cfg.vsync;
+    live.counter = cfg.counter;
+    live.fovOffset = cfg.fovOffset;
+    live.aspectFov = cfg.aspectFov;
+    live.movieFraming = cfg.movieFraming;
+    live.hudCenter = cfg.hudCenter;
+    live.hudScale = cfg.hudScale;
+    live.hudInset = cfg.hudInset;
+    live.enabled = !safe;
+}
+
+void refreshLive()
+{
+    if (!live.enabled)
+        return;
+    const auto now = GetTickCount64();
+    auto previous = live.lastRead.load(std::memory_order_relaxed);
+    if (now - previous < 250 || !live.lastRead.compare_exchange_strong(previous, now))
+        return;
+    live.fps = validFPS(readInt(L"FPSLimit", 0));
+    live.backgroundFPS = validBackgroundFPS(readInt(L"BackgroundFPS", 0));
+    live.vsync = validVSync(readInt(L"VSync", -1));
+    live.counter = readInt(L"FPSCounter", 0) != 0;
+    live.fovOffset = RuntimePolicy::ValidFovOffset(readInt(L"FOVOffset", 0));
+    live.aspectFov = readInt(L"AspectFOV", 0) == 1;
+    live.movieFraming = readInt(L"MovieFraming", 0) == 1;
+    live.hudCenter = readInt(L"HUDCenter", 0) == 1;
+    live.hudScale = RuntimePolicy::ValidHudScale(readInt(L"HUDScale", 100));
+    live.hudInset = RuntimePolicy::ValidHudInset(readInt(L"HUDSafeZone", 0));
+}
+
+void readConfig(bool &safe)
 {
     wchar_t path[32768]{};
     GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
     auto dir = std::filesystem::path(path).parent_path();
     ini = (dir / L"InfinityFix.ini").wstring();
     logfile = (dir / L"InfinityFix.log").wstring();
+    DisplayRecovery::Begin(ini, safe);
     cfg.expand = readInt(L"ExpandResolutions", 1) != 0;
-    cfg.dpi = readInt(L"DPIAware", 0) != 0;
-    cfg.fps = readInt(L"FPSLimit", 0);
-    if (cfg.fps != 30 && cfg.fps != 60 && cfg.fps != 120 && cfg.fps != 144 && cfg.fps != 165 && cfg.fps != 240)
-        cfg.fps = 0;
-    cfg.backgroundFPS = readInt(L"BackgroundFPS", 0);
-    if (cfg.backgroundFPS != 15 && cfg.backgroundFPS != 30 && cfg.backgroundFPS != 60)
-        cfg.backgroundFPS = 0;
+    cfg.dpi = std::clamp(readInt(L"DPIAware", 0), 0, 2);
+    cfg.fps = validFPS(readInt(L"FPSLimit", 0));
+    cfg.backgroundFPS = validBackgroundFPS(readInt(L"BackgroundFPS", 0));
     cfg.counter = readInt(L"FPSCounter", 0) != 0;
     cfg.skipLogos = readInt(L"SkipStartupLogos", 0) != 0;
     cfg.monitor = std::clamp(readInt(L"Monitor", 0), 0, 32);
@@ -122,9 +182,13 @@ void readConfig()
     cfg.anisotropy = readInt(L"Anisotropy", 0);
     if (cfg.anisotropy != 2 && cfg.anisotropy != 4 && cfg.anisotropy != 8 && cfg.anisotropy != 16)
         cfg.anisotropy = 0;
-    cfg.vsync = readInt(L"VSync", -1);
-    if (cfg.vsync != 0 && cfg.vsync != 1)
-        cfg.vsync = -1;
+    cfg.vsync = validVSync(readInt(L"VSync", -1));
+    cfg.fovOffset = RuntimePolicy::ValidFovOffset(readInt(L"FOVOffset", 0));
+    cfg.aspectFov = readInt(L"AspectFOV", 0) == 1;
+    cfg.hudCenter = readInt(L"HUDCenter", 0) == 1;
+    cfg.movieFraming = readInt(L"MovieFraming", 0) == 1;
+    cfg.hudScale = RuntimePolicy::ValidHudScale(readInt(L"HUDScale", 100));
+    cfg.hudInset = RuntimePolicy::ValidHudInset(readInt(L"HUDSafeZone", 0));
     int w = readInt(L"Width", 0), h = readInt(L"Height", 0);
     if (w >= 640 && h >= 480 && w <= 16384 && h <= 16384)
     {
@@ -293,6 +357,396 @@ int __fastcall pollStartupLogo(void *self, void *)
 bool matchesCall(U32 site, U32 target)
 {
     return base[site] == 0xe8 && read32(site + 1) == target - site - 5;
+}
+
+struct CameraProjection
+{
+    U32 update, resolver, ride, target, track;
+};
+
+constexpr CameraProjection cameraProjections[] = {
+    {0xd82a90, 0xd7e0d0, 0xf4add4, 0, 0},
+    {0x106a010, 0x1065820, 0x128a714, 0, 0},
+    {0x14b4cf0, 0x14aea20, 0x1934a9c, 0x1a03dac, 0x191653c}
+};
+
+const CameraProjection *cameraProfile{};
+std::atomic<bool> projectionLogged{false}, protectedCameraLogged{false};
+std::atomic<U32> renderSize{0};
+std::atomic<bool> renderWindowed{false};
+std::atomic<U32> desktopSizeOverride{0};
+std::atomic<int> desktopModeOverride{-1};
+
+Window effectiveWindow()
+{
+    const int mode = desktopModeOverride.load();
+    return mode < 0 ? cfg.window : static_cast<Window>(mode);
+}
+
+void recordRenderSize(U32 width, U32 height)
+{
+    if (width >= 640 && height >= 480 && width <= 16384 && height <= 16384)
+        renderSize = (width << 16) | height;
+    else
+        renderSize = 0;
+}
+
+void recordRenderSize9(IDirect3DDevice9 *device)
+{
+    IDirect3DSwapChain9 *chain{};
+    D3DPRESENT_PARAMETERS params{};
+    renderWindowed = false;
+    if (SUCCEEDED(device->GetSwapChain(0, &chain)) && chain)
+    {
+        if (SUCCEEDED(chain->GetPresentParameters(&params)))
+            renderWindowed = params.Windowed != FALSE;
+        chain->Release();
+    }
+    IDirect3DSurface9 *surface{};
+    D3DSURFACE_DESC desc{};
+    if (SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &surface)) && surface)
+    {
+        if (SUCCEEDED(surface->GetDesc(&desc)))
+            recordRenderSize(desc.Width, desc.Height);
+        else
+            renderSize = 0;
+        surface->Release();
+    }
+    else
+        renderSize = 0;
+}
+
+void recordRenderSize11(IDXGISwapChain *chain)
+{
+    DXGI_SWAP_CHAIN_DESC desc{};
+    BOOL fullscreen = TRUE;
+    renderWindowed = SUCCEEDED(chain->GetFullscreenState(&fullscreen, nullptr)) && !fullscreen;
+    if (SUCCEEDED(chain->GetDesc(&desc)))
+        recordRenderSize(desc.BufferDesc.Width, desc.BufferDesc.Height);
+    else
+        renderSize = 0;
+}
+
+struct MovieQuadProfile
+{
+    U32 submitSite, submit, initialize;
+};
+
+constexpr MovieQuadProfile movieQuadProfiles[] = {
+    {0xd9b093, 0xbaed0, 0x5fde80},
+    {0x2c07e3, 0xc48e0, 0x2bfdb0},
+    {0x27d430, 0x80140, 0x27c620}
+};
+
+using SubmitMovieQuad = void(__cdecl *)(void *, void *, float *);
+SubmitMovieQuad nativeMovieQuad{};
+
+void __cdecl submitMovieQuad(void *command, void *material, float *vertices)
+{
+    if (live.movieFraming.load())
+    {
+        const U32 size = renderSize.load();
+        if (RuntimePolicy::FitMovieQuad(vertices, size >> 16, size & 0xffff))
+        {
+            static std::atomic<bool> reported{false};
+            if (!reported.exchange(true))
+                log("Native movie quad: centered 16:9 framing applied");
+        }
+    }
+    nativeMovieQuad(command, material, vertices);
+}
+
+bool installMovieFraming(int edition)
+{
+    const auto &p = movieQuadProfiles[edition - 1];
+    constexpr BYTE quadEntry[] = {0xf3, 0x0f, 0x10, 0x05};
+    constexpr BYTE branch[] = {0x51, 0xeb, 0x06};
+    constexpr BYTE submitEntry[] = {0x8b, 0x44, 0x24, 0x0c, 0x8b, 0x4c, 0x24, 0x08};
+    constexpr BYTE cleanup[] = {0x83, 0xc4, 0x0c, 0x6a, 0x00, 0x56, 0x57};
+    if (!matchesCall(p.submitSite, p.submit) || !matchesCall(p.submitSite - 12, p.initialize) ||
+        std::memcmp(base + p.submitSite - 15, branch, sizeof(branch)) ||
+        base[p.submitSite - 7] != 0x50 || base[p.submitSite - 6] != 0x68 || base[p.submitSite - 1] != 0x57 ||
+        std::memcmp(base + p.initialize, quadEntry, sizeof(quadEntry)) ||
+        std::memcmp(base + p.submit, submitEntry, sizeof(submitEntry)) ||
+        std::memcmp(base + p.submitSite + 11, cleanup, sizeof(cleanup)))
+    {
+        log("Movie quad guard mismatch; keeping native movie framing");
+        return false;
+    }
+    nativeMovieQuad = reinterpret_cast<SubmitMovieQuad>(base + p.submit);
+    if (!write32(p.submitSite + 1, reinterpret_cast<U32>(submitMovieQuad) - reinterpret_cast<U32>(base + p.submitSite + 5)))
+        return false;
+    log("Native movie framing hook installed");
+    return true;
+}
+
+using ProjectionGetter = float(__thiscall *)(void *);
+
+float __fastcall cameraReadNative(void *controller, void *camera)
+{
+    const auto getter = reinterpret_cast<ProjectionGetter>((*static_cast<void ***>(controller))[2]);
+    const float original = getter(controller);
+    const int offset = live.fovOffset.load();
+    const bool aspect = live.aspectFov.load();
+    if ((!offset && !aspect) || !cameraProfile || !camera)
+        return original;
+    const U32 table = *static_cast<const U32 *>(camera) - reinterpret_cast<U32>(base);
+    if (table == cameraProfile->ride || (cameraProfile->target && table == cameraProfile->target) ||
+        (cameraProfile->track && table == cameraProfile->track))
+    {
+        if (!protectedCameraLogged.exchange(true))
+            log("Native ride/scripted camera: original FOV retained");
+        return original;
+    }
+    float adjusted = RuntimePolicy::AdjustedFov(original, offset);
+    if (aspect)
+    {
+        const U32 size = renderSize.load();
+        adjusted = RuntimePolicy::HorizontalFov(adjusted, size >> 16, size & 0xffff);
+    }
+    if (adjusted != original && original >= 20.0f && original <= 140.0f && !projectionLogged.exchange(true))
+    {
+        char msg[128];
+        std::snprintf(msg, sizeof(msg), "Native active camera FOV: %.2f -> %.2f degrees (camera RVA %08x)",
+                      original, adjusted, table);
+        log(msg);
+    }
+    return adjusted;
+}
+
+__declspec(naked) void cameraRead1()
+{
+    __asm
+    {
+        mov edx, edi
+        jmp cameraReadNative
+    }
+}
+
+__declspec(naked) void cameraRead23()
+{
+    __asm
+    {
+        mov edx, esi
+        jmp cameraReadNative
+    }
+}
+
+bool installCameraProjection(int edition)
+{
+    const auto &p = cameraProjections[edition - 1];
+    const BYTE entry[] = {0x51, 0x56, 0x57, 0x8b, static_cast<BYTE>(edition == 1 ? 0xf9 : 0xf1)};
+    constexpr BYTE getter[] = {0x8b, 0x10, 0x8b, 0xc8, 0x8b, 0x42, 0x08, 0xff, 0xd0, 0xd9, 0x5c, 0x24, 0x08};
+    if (std::memcmp(base + p.update, entry, sizeof(entry)) || !matchesCall(p.update + 5, p.resolver) ||
+        std::memcmp(base + p.update + 10, getter, sizeof(getter)))
+    {
+        log("Camera getter guard mismatch; keeping native FOV");
+        return false;
+    }
+    cameraProfile = &p;
+    const U32 site = p.update + 14;
+    const auto hook = edition == 1 ? cameraRead1 : cameraRead23;
+    BYTE call[5] = {0xe8};
+    const U32 relative = reinterpret_cast<U32>(hook) - reinterpret_cast<U32>(base + site + 5);
+    std::memcpy(call + 1, &relative, sizeof(relative));
+    if (!writeMemory(base + site, call, sizeof(call)))
+    {
+        log("Camera getter hook failed; keeping native FOV");
+        return false;
+    }
+    log("Native active camera FOV hook installed");
+    return true;
+}
+
+struct HudViewportProfile
+{
+    U32 movieTable, setter, definitionTable, urlGetter, definitionGetter, viewportGetter, advance;
+    BYTE urlOffset;
+};
+
+constexpr HudViewportProfile hudProfiles[] = {
+    {0xec747c, 0x47e850, 0xec51c4, 0x462060, 0x459ed0, 0x4529e0, 0x4a3990, 0x1c},
+    {0x11ef6a4, 0x4ded40, 0x11ee024, 0x4deb70, 0x4eeb00, 0x4b0d90, 0x504490, 0x38},
+    {0x1758284, 0x4b4720, 0x1756c04, 0x4b43e0, 0x48e670, 0x486a20, 0x4d9a70, 0x40}
+};
+
+using SetViewport = void(__thiscall *)(void *, const RuntimePolicy::MovieViewport *);
+using GetMovieDefinition = void *(__thiscall *)(void *);
+using GetMovieURL = const char *(__thiscall *)(void *);
+using GetViewport = void(__thiscall *)(void *, RuntimePolicy::MovieViewport *);
+using AdvanceMovie = float(__thiscall *)(void *, float, unsigned, bool);
+SetViewport nativeSetViewport{};
+GetViewport nativeGetViewport{};
+AdvanceMovie nativeAdvanceMovie{};
+GetMovieDefinition nativeMovieDefinition{};
+GetMovieURL nativeMovieURL{};
+U32 hudMovieTable{}, hudDefinitionTable{};
+std::atomic<bool> hudLogged{false}, hudCandidateLogged{false};
+
+void *hudMovieDefinition(void *movie)
+{
+    constexpr const char *names[] = {
+        "hud_playerinfo", "hud_collection", "hud_counter", "hud_lapcounter", "hud_mempermeter", "hud_place", "hud_scoreboard", "hud_timer",
+        "hud_countdown", "hud_playermeters", "hud_bossmeters", "hud_leaderboard", "hud_playerposition",
+        "hud_shiphealthmeter", "hud_cannonmeter", "hud_race_timer", "hud_race_weapons", "hud_race_splittime",
+        "hud_lapprogress", "hud_arcademultiplier", "hud_combo", "hud_stealthmeter", "hud_ammocounter",
+        "hud_combocache", "hud_combomultiplier", "hud_combototal", "player_hud_combined",
+        "player_hud_combined_mba", "player_hud_all_inone_mba", "mba_hud_gamemodes", "mba_hud_timer", "mba_hud_timer_countdown"
+    };
+    __try
+    {
+        if (!movie || *static_cast<const U32 *>(movie) != hudMovieTable)
+            return nullptr;
+        auto *definition = nativeMovieDefinition(movie);
+        if (!definition || *static_cast<const U32 *>(definition) != hudDefinitionTable)
+            return nullptr;
+        const char *url = nativeMovieURL(definition);
+        if (!url)
+            return nullptr;
+        const char *name = url;
+        size_t length = 0;
+        for (; length < 1024 && url[length]; ++length)
+            if (url[length] == '/' || url[length] == '\\')
+                name = url + length + 1;
+        if (length == 1024)
+            return nullptr;
+        const char *extension = std::strrchr(name, '.');
+        if (extension && _stricmp(extension, ".gfx") && _stricmp(extension, ".swf"))
+            return nullptr;
+        if (!extension)
+            extension = url + length;
+        for (auto *allowed : names)
+            if (static_cast<size_t>(extension - name) == std::strlen(allowed) &&
+                !_strnicmp(name, allowed, extension - name))
+                return definition;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return nullptr;
+    }
+    return nullptr;
+}
+
+struct HudState
+{
+    void *movie{}, *definition{};
+    RuntimePolicy::HudViewportState viewport;
+};
+
+thread_local std::array<HudState, 128> hudStates{};
+thread_local size_t nextHudState = 0;
+
+HudState &hudState(void *movie, void *definition)
+{
+    for (auto &state : hudStates)
+        if (state.movie == movie && state.definition == definition)
+            return state;
+    auto &state = hudStates[nextHudState++ % hudStates.size()];
+    state = {};
+    state.movie = movie;
+    state.definition = definition;
+    return state;
+}
+
+RuntimePolicy::MovieViewport adjustHud(void *movie, void *definition, const RuntimePolicy::MovieViewport &viewport)
+{
+    auto &state = hudState(movie, definition).viewport;
+    const auto adjusted = state.update(viewport, live.hudCenter.load(), live.hudScale.load(), live.hudInset.load());
+    if (!hudCandidateLogged.exchange(true))
+    {
+        char msg[160];
+        std::snprintf(msg, sizeof(msg), "HUD candidate: buffer %ux%u viewport %dx%d at %d,%d flags=%x scale=%.3f",
+                      viewport.bufferWidth, viewport.bufferHeight, viewport.width, viewport.height,
+                      viewport.left, viewport.top, viewport.flags, viewport.scale);
+        log(msg);
+    }
+    if (state.active && !hudLogged.exchange(true))
+    {
+        char msg[160];
+        std::snprintf(msg, sizeof(msg), "HUD viewport: %dx%d -> %dx%d at %d,%d (scale %.3f)", state.original.width,
+                      state.original.height, adjusted.width, adjusted.height, adjusted.left, adjusted.top, adjusted.scale);
+        log(msg);
+    }
+    if (!state.active && (live.hudCenter.load() || live.hudScale.load() != 100 || live.hudInset.load()))
+    {
+        static std::atomic<bool> skipped{false};
+        if (!skipped.exchange(true))
+            log("HUD viewport: native layout retained for an incompatible or unchanged viewport");
+    }
+    return adjusted;
+}
+
+void __fastcall onHudViewport(void *movie, void *, const RuntimePolicy::MovieViewport *viewport)
+{
+    if (viewport)
+        if (auto *definition = hudMovieDefinition(movie))
+        {
+            const auto adjusted = adjustHud(movie, definition, *viewport);
+            nativeSetViewport(movie, &adjusted);
+            return;
+        }
+    nativeSetViewport(movie, viewport);
+}
+
+float __fastcall onHudAdvance(void *movie, void *, float delta, unsigned catchUp, bool capture)
+{
+    if (auto *definition = hudMovieDefinition(movie))
+    {
+        RuntimePolicy::MovieViewport current{};
+        nativeGetViewport(movie, &current);
+        const auto adjusted = adjustHud(movie, definition, current);
+        if (!RuntimePolicy::SameViewport(current, adjusted))
+            nativeSetViewport(movie, &adjusted);
+    }
+    return nativeAdvanceMovie(movie, delta, catchUp, capture);
+}
+
+bool installHudViewport(int edition)
+{
+    const auto &p = hudProfiles[edition - 1];
+    constexpr BYTE setter[] = {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf0, 0x83, 0xec, 0x34, 0x53, 0x56, 0x8b, 0x75,
+                               0x08, 0x8b, 0xd9, 0x8d, 0x43, 0x50, 0x8b, 0xd6, 0x57, 0xb9, 0x34, 0, 0, 0};
+    const BYTE url[] = {0x8b, 0x41, p.urlOffset, 0x8b, 0x48, 0x0c, 0x8b, 0x51, 0x20, 0x8b,
+                        0x42, 0x24, 0x83, 0xe0, 0xfc, 0x83, 0xc0, 0x08, 0xc3};
+    constexpr BYTE getter[] = {0x8b, 0x41, 0x24, 0xc3};
+    constexpr BYTE viewportGetter[] = {0x56, 0x57, 0x8b, 0x7c, 0x24, 0x0c, 0x8d, 0x71, 0x50, 0xb9,
+                                       0x0d, 0, 0, 0, 0xf3, 0xa5, 0x5f, 0x5e, 0xc2, 0x04, 0};
+    constexpr BYTE advance[] = {0x64, 0xa1, 0, 0, 0, 0, 0x6a, 0xff, 0x68};
+    constexpr BYTE advanceReturn[] = {0xc2, 0x0c, 0};
+    if (read32(p.movieTable + 52) != reinterpret_cast<U32>(base + p.viewportGetter) ||
+        read32(p.movieTable + 96) != reinterpret_cast<U32>(base + p.advance) ||
+        std::memcmp(base + p.viewportGetter, viewportGetter, sizeof(viewportGetter)) ||
+        std::memcmp(base + p.advance, advance, sizeof(advance)) ||
+        std::memcmp(base + p.advance + 75, advanceReturn, sizeof(advanceReturn)) ||
+        read32(p.movieTable + 48) != reinterpret_cast<U32>(base + p.setter) ||
+        read32(p.movieTable + 4) != reinterpret_cast<U32>(base + p.definitionGetter) ||
+        read32(p.definitionTable + 48) != reinterpret_cast<U32>(base + p.urlGetter) ||
+        std::memcmp(base + p.setter, setter, sizeof(setter)) || std::memcmp(base + p.urlGetter, url, sizeof(url)) ||
+        std::memcmp(base + p.definitionGetter, getter, sizeof(getter)))
+    {
+        log("HUD viewport guards failed; retaining native layout");
+        return false;
+    }
+    nativeSetViewport = reinterpret_cast<SetViewport>(base + p.setter);
+    nativeGetViewport = reinterpret_cast<GetViewport>(base + p.viewportGetter);
+    nativeAdvanceMovie = reinterpret_cast<AdvanceMovie>(base + p.advance);
+    nativeMovieDefinition = reinterpret_cast<GetMovieDefinition>(base + p.definitionGetter);
+    nativeMovieURL = reinterpret_cast<GetMovieURL>(base + p.urlGetter);
+    hudMovieTable = reinterpret_cast<U32>(base + p.movieTable);
+    hudDefinitionTable = reinterpret_cast<U32>(base + p.definitionTable);
+    if (!write32(p.movieTable + 48, reinterpret_cast<U32>(onHudViewport)))
+    {
+        log("HUD viewport hook failed; retaining native layout");
+        return false;
+    }
+    if (!write32(p.movieTable + 96, reinterpret_cast<U32>(onHudAdvance)))
+    {
+        write32(p.movieTable + 48, reinterpret_cast<U32>(nativeSetViewport));
+        log("HUD update hook failed; retaining native layout");
+        return false;
+    }
+    log("Live HUD viewport and movie update hooks installed");
+    return true;
 }
 
 bool installSequelLogoPlayback(int edition)
@@ -587,8 +1041,32 @@ RECT monitorRect(HMONITOR mon, bool work = false)
     return RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
 }
 
+BOOL adjustClientRect(RECT *rect, DWORD style, BOOL menu, DWORD exStyle, HMONITOR monitor)
+{
+    if (cfg.dpi == 2)
+    {
+        using MonitorDPI = HRESULT(WINAPI *)(HMONITOR, int, UINT *, UINT *);
+        using AdjustDPI = BOOL(WINAPI *)(LPRECT, DWORD, BOOL, DWORD, UINT);
+        auto user = GetModuleHandleW(L"user32.dll");
+        auto adjust = reinterpret_cast<AdjustDPI>(GetProcAddress(user, "AdjustWindowRectExForDpi"));
+        auto shcore = LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (shcore)
+        {
+            auto get = reinterpret_cast<MonitorDPI>(GetProcAddress(shcore, "GetDpiForMonitor"));
+            UINT x = 96, y = 96;
+            const bool valid = get && SUCCEEDED(get(monitor, 0, &x, &y));
+            FreeLibrary(shcore);
+            if (valid && adjust && adjust(rect, style, menu, exStyle, x))
+                return TRUE;
+        }
+    }
+    return AdjustWindowRectEx(rect, style, menu, exStyle);
+}
+
 void adjustWindow(HWND wnd, HMONITOR mon, const D3DPRESENT_PARAMETERS &p)
 {
+    if (desktopModeOverride.load() >= 0)
+        return;
     if (!wnd || cfg.window == Window::Native || cfg.window == Window::Exclusive || !p.Windowed)
         return;
     RECT r = monitorRect(mon, cfg.window == Window::Windowed);
@@ -601,8 +1079,8 @@ void adjustWindow(HWND wnd, HMONITOR mon, const D3DPRESENT_PARAMETERS &p)
     {
         style = (style & ~static_cast<LONG_PTR>(WS_POPUP)) | WS_OVERLAPPEDWINDOW;
         RECT client{0, 0, static_cast<LONG>(p.BackBufferWidth), static_cast<LONG>(p.BackBufferHeight)};
-        AdjustWindowRectEx(&client, static_cast<DWORD>(style), GetMenu(wnd) != nullptr,
-                           static_cast<DWORD>(GetWindowLongPtrW(wnd, GWL_EXSTYLE)));
+        adjustClientRect(&client, static_cast<DWORD>(style), GetMenu(wnd) != nullptr,
+                         static_cast<DWORD>(GetWindowLongPtrW(wnd, GWL_EXSTYLE)), mon);
         LONG w = client.right - client.left, h = client.bottom - client.top;
         r.left += std::max<LONG>(0, (r.right - r.left - w) / 2);
         r.top += std::max<LONG>(0, (r.bottom - r.top - h) / 2);
@@ -617,25 +1095,33 @@ void adjustWindow(HWND wnd, HMONITOR mon, const D3DPRESENT_PARAMETERS &p)
 bool overrideParams(D3DPRESENT_PARAMETERS &p, HMONITOR mon, D3DFORMAT desktop)
 {
     bool changed = false;
-    if (cfg.width && cfg.height)
+    const auto window = effectiveWindow();
+    const U32 size = desktopSizeOverride.load();
+    if (size)
+    {
+        p.BackBufferWidth = size >> 16;
+        p.BackBufferHeight = size & 0xffff;
+        changed = true;
+    }
+    else if (cfg.width && cfg.height)
     {
         p.BackBufferWidth = cfg.width;
         p.BackBufferHeight = cfg.height;
         changed = true;
     }
-    if (cfg.window == Window::Windowed || cfg.window == Window::Borderless)
+    if (window == Window::Windowed || window == Window::Borderless)
     {
         p.Windowed = TRUE;
         p.FullScreen_RefreshRateInHz = 0;
         changed = true;
     }
-    if (cfg.window == Window::Borderless)
+    if (window == Window::Borderless && !size)
     {
         RECT r = monitorRect(mon);
         p.BackBufferWidth = r.right - r.left;
         p.BackBufferHeight = r.bottom - r.top;
     }
-    if (cfg.window == Window::Exclusive)
+    if (window == Window::Exclusive)
     {
         if (p.Windowed)
             p.FullScreen_RefreshRateInHz = 0;
@@ -655,9 +1141,10 @@ bool overrideParams(D3DPRESENT_PARAMETERS &p, HMONITOR mon, D3DFORMAT desktop)
         p.FullScreen_RefreshRateInHz = static_cast<UINT>(cfg.refresh);
         changed = true;
     }
-    if (cfg.vsync != -1)
+    const int vsync = live.vsync.load();
+    if (vsync != -1)
     {
-        p.PresentationInterval = cfg.vsync ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
+        p.PresentationInterval = vsync ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
         changed = true;
     }
     return changed;
@@ -717,11 +1204,44 @@ void setGameWindow(HWND window)
         gameWindow = window;
 }
 
+struct FrameWaitTimer
+{
+    HANDLE timer = nullptr;
+
+    FrameWaitTimer()
+    {
+        constexpr DWORD highResolution = 0x2;
+        timer = CreateWaitableTimerExW(nullptr, nullptr, highResolution, TIMER_MODIFY_STATE | SYNCHRONIZE);
+    }
+
+    ~FrameWaitTimer()
+    {
+        if (timer)
+            CloseHandle(timer);
+    }
+
+    bool wait(double ms)
+    {
+        if (!timer || ms <= 2.0)
+            return false;
+        LARGE_INTEGER due{};
+        due.QuadPart = -static_cast<LONGLONG>((ms - 0.75) * 10000.0);
+        if (!SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+            return false;
+        const DWORD result = WaitForSingleObject(timer, static_cast<DWORD>(ms + 5.0));
+        if (result == WAIT_FAILED)
+        {
+            CloseHandle(timer);
+            timer = nullptr;
+            return false;
+        }
+        return true;
+    }
+};
+
 void pace(bool foreground)
 {
-    int cap = cfg.fps;
-    if (!foreground && cfg.backgroundFPS)
-        cap = cap ? std::min(cap, cfg.backgroundFPS) : cfg.backgroundFPS;
+    const int cap = RuntimePolicy::EffectiveCap(live.fps.load(), live.backgroundFPS.load(), foreground);
     if (cap != lastCap)
     {
         last = {};
@@ -732,21 +1252,125 @@ void pace(bool foreground)
     LARGE_INTEGER freq{}, now{};
     if (!QueryPerformanceFrequency(&freq) || !QueryPerformanceCounter(&now))
         return;
-    LONGLONG period = freq.QuadPart / cap;
-    if (last.QuadPart)
+    const LONGLONG period = freq.QuadPart / cap;
+    const auto target = RuntimePolicy::FrameDeadline(last.QuadPart, now.QuadPart, period);
+    while (now.QuadPart < target)
     {
-        LONGLONG target = last.QuadPart + period;
-        while (now.QuadPart < target)
+        const double ms = 1000.0 * (target - now.QuadPart) / freq.QuadPart;
+        if (ms > 2.0)
         {
-            double ms = 1000.0 * (target - now.QuadPart) / freq.QuadPart;
-            if (ms > 2.0)
+            static thread_local FrameWaitTimer timer;
+            if (!timer.wait(ms))
                 Sleep(static_cast<DWORD>(ms - 1.0));
-            else
-                SwitchToThread();
-            QueryPerformanceCounter(&now);
+        }
+        else
+            SwitchToThread();
+        QueryPerformanceCounter(&now);
+    }
+    last.QuadPart = RuntimePolicy::FrameAnchor(target, now.QuadPart, period);
+}
+
+thread_local FpsOverlay::Counter fpsCounter;
+
+const std::array<U32, FpsOverlay::Width * FpsOverlay::Height> &counterPixels()
+{
+    static thread_local unsigned previous = ~0u;
+    static thread_local std::array<U32, FpsOverlay::Width * FpsOverlay::Height> pixels{};
+    if (previous != fpsCounter.value)
+    {
+        previous = fpsCounter.value;
+        pixels = FpsOverlay::bitmap(previous);
+    }
+    return pixels;
+}
+
+void reportCounter(bool success)
+{
+    static std::atomic<bool> reported{false}, failed{false};
+    if (success && !reported.exchange(true))
+        log("FPS overlay submitted to backbuffer");
+    else if (!success && !failed.exchange(true))
+        log("FPS overlay: unsupported backbuffer or copy failed; presentation unchanged");
+}
+
+void drawCounter9(IDirect3DDevice9 *device)
+{
+    if (!fpsCounter.active)
+        return;
+    IDirect3DSurface9 *back{};
+    IDirect3DSurface9 *source{};
+    D3DSURFACE_DESC desc{};
+    bool success = false;
+    if (SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) && back &&
+        SUCCEEDED(back->GetDesc(&desc)) && desc.MultiSampleType == D3DMULTISAMPLE_NONE &&
+        (desc.Format == D3DFMT_X8R8G8B8 || desc.Format == D3DFMT_A8R8G8B8) &&
+        desc.Width >= FpsOverlay::Width + FpsOverlay::Margin && desc.Height >= FpsOverlay::Height + FpsOverlay::Margin &&
+        SUCCEEDED(device->CreateOffscreenPlainSurface(FpsOverlay::Width, FpsOverlay::Height, desc.Format,
+                                                       D3DPOOL_SYSTEMMEM, &source, nullptr)) && source)
+    {
+        D3DLOCKED_RECT locked{};
+        if (SUCCEEDED(source->LockRect(&locked, nullptr, 0)))
+        {
+            const auto &pixels = counterPixels();
+            const bool valid = locked.pBits && locked.Pitch >= FpsOverlay::Width * static_cast<int>(sizeof(U32));
+            for (int y = 0; valid && y < FpsOverlay::Height; ++y)
+                std::memcpy(static_cast<BYTE *>(locked.pBits) + y * locked.Pitch,
+                            pixels.data() + y * FpsOverlay::Width, FpsOverlay::Width * sizeof(U32));
+            if (SUCCEEDED(source->UnlockRect()) && valid)
+            {
+                POINT target{FpsOverlay::Margin, FpsOverlay::Margin};
+                success = SUCCEEDED(device->UpdateSurface(source, nullptr, back, &target));
+            }
         }
     }
-    last = now;
+    if (source)
+        source->Release();
+    if (back)
+        back->Release();
+    reportCounter(success);
+}
+
+void drawCounter11(IDXGISwapChain *chain)
+{
+    if (!fpsCounter.active)
+        return;
+    ID3D11Texture2D *back{};
+    ID3D11Device *device{};
+    ID3D11DeviceContext *context{};
+    D3D11_TEXTURE2D_DESC desc{};
+    bool success = false;
+    using BufferGetter = HRESULT(WINAPI *)(IDXGISwapChain *, UINT, REFIID, void **);
+    const auto getBuffer = original<BufferGetter>(chain, 9);
+    const auto hr = getBuffer ? getBuffer(chain, 0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&back)) :
+                               chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&back));
+    if (SUCCEEDED(hr) && back)
+    {
+        back->GetDesc(&desc);
+        if (desc.SampleDesc.Count == 1 && desc.Usage == D3D11_USAGE_DEFAULT &&
+            desc.Width >= FpsOverlay::Width + FpsOverlay::Margin && desc.Height >= FpsOverlay::Height + FpsOverlay::Margin &&
+            (desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
+             desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB ||
+             desc.Format == DXGI_FORMAT_B8G8R8X8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8X8_UNORM_SRGB))
+        {
+            back->GetDevice(&device);
+            if (device)
+                device->GetImmediateContext(&context);
+            if (context)
+            {
+                const UINT x = FpsOverlay::Margin, y = FpsOverlay::Margin;
+                const D3D11_BOX box{x, y, 0, x + FpsOverlay::Width, y + FpsOverlay::Height, 1};
+                context->UpdateSubresource(back, 0, &box, counterPixels().data(), FpsOverlay::Width * sizeof(U32), 0);
+                success = true;
+            }
+        }
+    }
+    if (context)
+        context->Release();
+    if (device)
+        device->Release();
+    if (back)
+        back->Release();
+    reportCounter(success);
 }
 
 struct PresentGuard
@@ -757,6 +1381,8 @@ struct PresentGuard
     {
         if (outer)
         {
+            refreshLive();
+            fpsCounter.enable(live.counter.load());
             const bool foreground = focused();
             QualityOfLife::Tick(gameWindow, foreground);
             pace(foreground);
@@ -773,40 +1399,14 @@ struct PresentGuard
         if (!outer || hr != D3D_OK)
             return;
         presentedFrames.fetch_add(1, std::memory_order_relaxed);
+        DisplayRecovery::Presented(gameWindow);
         static thread_local ULONGLONG start = 0;
         static thread_local unsigned frames = 0;
-        static thread_local ULONGLONG titleStart = 0;
-        static thread_local unsigned titleFrames = 0;
-        static std::wstring originalTitle;
-        static HWND titleWindow = nullptr;
-        auto now = GetTickCount64();
+        const auto now = GetTickCount64();
         if (!start)
             start = now;
         ++frames;
-        if (cfg.counter && gameWindow && IsWindow(gameWindow))
-        {
-            if (titleWindow != gameWindow)
-            {
-                wchar_t text[512]{};
-                GetWindowTextW(gameWindow, text, 512);
-                originalTitle = text[0] ? text : L"Disney Infinity";
-                titleWindow = gameWindow;
-                titleStart = now;
-                titleFrames = 0;
-            }
-            ++titleFrames;
-            if (now - titleStart >= 1000)
-            {
-                wchar_t suffix[64]{};
-                _snwprintf_s(suffix, 64, _TRUNCATE, L" | %.1f FPS", 1000.0 * titleFrames / (now - titleStart));
-                const std::wstring title = originalTitle + suffix;
-                DWORD_PTR result = 0;
-                SendMessageTimeoutW(gameWindow, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(title.c_str()),
-                                    SMTO_ABORTIFHUNG, 50, &result);
-                titleStart = now;
-                titleFrames = 0;
-            }
-        }
+        fpsCounter.presented(now);
         if (now - start >= 5000)
         {
             char msg[128];
@@ -826,6 +1426,8 @@ HRESULT WINAPI onPresent(IDirect3DDevice9 *d, const RECT *a, const RECT *b, HWND
     if (!f)
         return D3DERR_INVALIDCALL;
     PresentGuard g;
+    if (g.outer)
+        drawCounter9(d);
     auto hr = f(d, a, b, w, r);
     g.record(hr);
     return hr;
@@ -841,6 +1443,8 @@ HRESULT WINAPI onPresentEx(IDirect3DDevice9Ex *d, const RECT *a, const RECT *b, 
     if (!f)
         return D3DERR_INVALIDCALL;
     PresentGuard g;
+    if (g.outer)
+        drawCounter9(d);
     auto hr = f(d, a, b, w, r, flags);
     g.record(hr);
     return hr;
@@ -860,15 +1464,24 @@ HRESULT WINAPI onReset(IDirect3DDevice9 *d, D3DPRESENT_PARAMETERS *pp)
     setGameWindow(w);
     auto mon = selectedMonitor(nearest(w));
     if (!overrideParams(p, mon, deviceFormat(d)))
-        return f(d, pp);
+    {
+        const auto hr = f(d, pp);
+        if (SUCCEEDED(hr))
+            recordRenderSize9(d);
+        return hr;
+    }
     auto hr = f(d, &p);
     if (FAILED(hr))
     {
         log("Reset override failed; retrying original parameters");
-        return f(d, pp);
+        hr = f(d, pp);
+        if (SUCCEEDED(hr))
+            recordRenderSize9(d);
+        return hr;
     }
     *pp = p;
     adjustWindow(w, mon, p);
+    recordRenderSize9(d);
     logMode("Reset", p);
     last = {};
     return hr;
@@ -888,16 +1501,25 @@ HRESULT WINAPI onResetEx(IDirect3DDevice9Ex *d, D3DPRESENT_PARAMETERS *pp, D3DDI
     setGameWindow(w);
     auto mon = selectedMonitor(nearest(w));
     if (!overrideParams(p, mon, deviceFormat(d)))
-        return f(d, pp, old);
+    {
+        const auto hr = f(d, pp, old);
+        if (SUCCEEDED(hr))
+            recordRenderSize9(d);
+        return hr;
+    }
     auto m = exMode(p, old);
     auto hr = f(d, &p, p.Windowed ? nullptr : &m);
     if (FAILED(hr))
     {
         log("ResetEx override failed; retrying original parameters");
-        return f(d, pp, old);
+        hr = f(d, pp, old);
+        if (SUCCEEDED(hr))
+            recordRenderSize9(d);
+        return hr;
     }
     *pp = p;
     adjustWindow(w, mon, p);
+    recordRenderSize9(d);
     logMode("ResetEx", p);
     last = {};
     return hr;
@@ -977,6 +1599,7 @@ HRESULT WINAPI onCreate(IDirect3D9 *d, UINT a, D3DDEVTYPE t, HWND w, DWORD flags
         }
         setGameWindow(wnd);
         logMode("CreateDevice", *pp);
+        recordRenderSize9(*out);
         hookDevice(*out);
     }
     return hr;
@@ -1016,6 +1639,7 @@ HRESULT WINAPI onCreateEx(IDirect3D9Ex *d, UINT a, D3DDEVTYPE t, HWND w, DWORD f
         }
         setGameWindow(wnd);
         logMode("CreateDeviceEx", *pp);
+        recordRenderSize9(*out);
         hookDeviceEx(*out);
     }
     return hr;
@@ -1179,7 +1803,10 @@ void __fastcall configureWindow11(BYTE *owner, void *)
     const HMONITOR monitor = selectedMonitor(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY));
     const RECT area = monitorRect(monitor, !borderless);
     RECT frame{};
-    AdjustWindowRect(&frame, desktopStyle11(), FALSE);
+    if (cfg.dpi == 2)
+        adjustClientRect(&frame, desktopStyle11(), FALSE, 0, monitor);
+    else
+        AdjustWindowRect(&frame, desktopStyle11(), FALSE);
 
     U32 nativeWidth{}, nativeHeight{};
     std::memcpy(&nativeWidth, owner + 0x3c, sizeof(nativeWidth));
@@ -1525,9 +2152,10 @@ HRESULT WINAPI onPresent11(IDXGISwapChain *sc, UINT interval, UINT flags)
     PresentGuard g;
     if (sample)
         trace11("Present pacing and focus tick returned");
-    if (cfg.vsync != -1)
+    const int vsync = live.vsync.load();
+    if (vsync != -1)
     {
-        interval = cfg.vsync ? 1u : 0u;
+        interval = vsync ? 1u : 0u;
         if (interval)
             flags &= ~0x200u;
     }
@@ -1540,6 +2168,8 @@ HRESULT WINAPI onPresent11(IDXGISwapChain *sc, UINT interval, UINT flags)
         std::snprintf(msg, sizeof(msg), "Present native call interval=%u flags=%x", interval, flags);
         trace11(msg);
     }
+    if (g.outer)
+        drawCounter11(sc);
     auto hr = f(sc, interval, flags);
     if (sample)
     {
@@ -1589,6 +2219,8 @@ HRESULT WINAPI traceFullscreen11(IDXGISwapChain *sc, BOOL fullscreen, IDXGIOutpu
     trace11(fullscreen ? "SetFullscreenState(TRUE) begin" : "SetFullscreenState(FALSE) begin");
     const auto hr = f(sc, fullscreen, output);
     traceResult11("SetFullscreenState", hr);
+    if (SUCCEEDED(hr))
+        renderWindowed = fullscreen == FALSE;
     return hr;
 }
 
@@ -1603,6 +2235,8 @@ HRESULT WINAPI traceResizeBuffers11(IDXGISwapChain *sc, UINT count, UINT w, UINT
     trace11(msg);
     const auto hr = f(sc, count, w, h, format, flags);
     traceResult11("ResizeBuffers", hr);
+    if (SUCCEEDED(hr))
+        recordRenderSize11(sc);
     return hr;
 }
 
@@ -1765,6 +2399,9 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
                 }
             }
         }
+        recordRenderSize11(*sc);
+        if (!nativeDesktopMode11)
+            HOOK(*sc, 13, traceResizeBuffers11);
         if (nativeDesktopMode11)
         {
             HOOK(*sc, 9, traceGetBuffer11);
@@ -1839,6 +2476,257 @@ void installGraphics(int edition)
         log("Direct3DCreate9 delay-IAT patch failed");
     log("Graphics interception installed (factory path will be logged when used)");
 }
+
+struct DesktopResizeProfile
+{
+    U32 site, native, window, flag;
+};
+
+constexpr DesktopResizeProfile desktopResizeProfiles[] = {
+    {0xbcd66, 0xb8d10, 0x4, 0x5c},
+    {0xc8d8b, 0xc6720, 0x108, 0x13d},
+    {0x7c737, 0x7c690, 0x10, 0x61}
+};
+
+using DesktopUpdate = void(__thiscall *)(void *);
+DesktopUpdate nativeDesktopUpdate{};
+int desktopEdition{};
+
+struct DesktopTrial
+{
+    enum class State
+    {
+        Idle,
+        Applying,
+        Reverting,
+        Failed
+    };
+    State state = State::Idle;
+    HWND window{};
+    LONG_PTR style{};
+    RECT outer{};
+    Window oldMode = Window::Native;
+    U32 oldSize{}, target{}, frame{};
+    ULONGLONG deadline{};
+} desktopTrial;
+
+bool desktopOwner(BYTE *owner, HWND &window)
+{
+    if (!owner || !renderWindowed.load() || !renderSize.load() || !gameWindow ||
+        !presentedFrames.load())
+        return false;
+    const auto &p = desktopResizeProfiles[desktopEdition - 1];
+    std::memcpy(&window, owner + p.window, sizeof(window));
+    if (window != gameWindow || GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId() ||
+        !IsWindowVisible(window) || IsIconic(window))
+        return false;
+    if (desktopEdition == 1)
+        return owner[0x52] != 0;
+    if (desktopEdition == 2)
+    {
+        U32 mode{};
+        std::memcpy(&mode, owner + 0x114, sizeof(mode));
+        return mode != 3;
+    }
+    return nativeDesktopMode11 && owner[0x30] == 0;
+}
+
+bool placeDesktop(HWND window, LONG_PTR style, const RECT &rect)
+{
+    SetLastError(0);
+    if (!SetWindowLongPtrW(window, GWL_STYLE, style) && GetLastError())
+        return false;
+    return SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED) != FALSE;
+}
+
+bool desktopRect(HWND window, Window mode, U32 requested, LONG_PTR &style, RECT &rect, U32 &size)
+{
+    const auto monitor = nearest(window);
+    const bool borderless = mode == Window::Borderless;
+    const RECT available = monitorRect(monitor, !borderless);
+    style = GetWindowLongPtrW(window, GWL_STYLE);
+    style = borderless ? (style & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) | WS_POPUP :
+                        (style & ~static_cast<LONG_PTR>(WS_POPUP)) | WS_OVERLAPPEDWINDOW;
+    RECT frame{};
+    if (!borderless && !adjustClientRect(&frame, static_cast<DWORD>(style), GetMenu(window) != nullptr,
+        static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE)), monitor))
+        return false;
+    const LONG frameWidth = frame.right - frame.left, frameHeight = frame.bottom - frame.top;
+    const LONG maxWidth = available.right - available.left - frameWidth;
+    const LONG maxHeight = available.bottom - available.top - frameHeight;
+    if (maxWidth < 640 || maxHeight < 480 || maxWidth > 16384 || maxHeight > 16384)
+        return false;
+    const auto dimensions = RuntimePolicy::DesktopSize(borderless, requested >> 16, requested & 0xffff,
+                                                        maxWidth, maxHeight);
+    if (dimensions.width < 640 || dimensions.height < 480)
+        return false;
+    const LONG width = static_cast<LONG>(dimensions.width) + frameWidth;
+    const LONG height = static_cast<LONG>(dimensions.height) + frameHeight;
+    rect.left = available.left + (available.right - available.left - width) / 2;
+    rect.top = available.top + (available.bottom - available.top - height) / 2;
+    rect.right = rect.left + width;
+    rect.bottom = rect.top + height;
+    size = (dimensions.width << 16) | dimensions.height;
+    return true;
+}
+
+void rollbackDesktop(BYTE *owner)
+{
+    auto &t = desktopTrial;
+    desktopSizeOverride = t.oldSize;
+    desktopModeOverride = static_cast<int>(t.oldMode);
+    t.target = t.oldSize;
+    t.frame = presentedFrames.load();
+    t.deadline = GetTickCount64() + 12000;
+    if (!placeDesktop(t.window, t.style, t.outer))
+    {
+        t.state = DesktopTrial::State::Failed;
+        log("Desktop rollback window placement failed; restart recovery retained");
+        return;
+    }
+    owner[desktopResizeProfiles[desktopEdition - 1].flag] = 1;
+    t.state = DesktopTrial::State::Reverting;
+    log("Native desktop rollback requested");
+}
+
+void updateDesktop(BYTE *owner)
+{
+    auto &t = desktopTrial;
+    if (t.state == DesktopTrial::State::Failed ||
+        (t.state == DesktopTrial::State::Idle && !DisplayRecovery::HasLiveRequest()))
+        return;
+    HWND window{};
+    if (!desktopOwner(owner, window))
+        return;
+    if (t.state != DesktopTrial::State::Idle)
+    {
+        if (t.window != window)
+            return;
+        RECT client{};
+        const bool matched = GetClientRect(window, &client) && renderSize.load() == t.target &&
+            client.right - client.left == static_cast<LONG>(t.target >> 16) &&
+            client.bottom - client.top == static_cast<LONG>(t.target & 0xffff) && presentedFrames.load() != t.frame;
+        if (t.state == DesktopTrial::State::Reverting)
+        {
+            if (matched)
+            {
+                const bool saved = DisplayRecovery::FinishLiveRollback();
+                t.state = saved ? DesktopTrial::State::Idle : DesktopTrial::State::Failed;
+                log(saved ? "Native desktop rollback completed" : "Desktop configuration recovery failed; restart required");
+            }
+            else if (GetTickCount64() >= t.deadline)
+            {
+                t.state = DesktopTrial::State::Failed;
+                log("Native desktop rollback timed out; restart recovery retained");
+            }
+            return;
+        }
+        if (matched)
+            DisplayRecovery::ReadyLive();
+        const auto result = DisplayRecovery::PollLive();
+        if (result == DisplayRecovery::LiveResult::Confirmed)
+        {
+            t.state = DesktopTrial::State::Idle;
+            log("Native desktop settings confirmed");
+        }
+        else if (result == DisplayRecovery::LiveResult::Revert)
+            rollbackDesktop(owner);
+        return;
+    }
+    if (!DisplayRecovery::TakeLiveRequest())
+        return;
+    const auto oldMode = effectiveWindow();
+    wchar_t mode[32]{};
+    GetPrivateProfileStringW(L"Graphics", L"WindowMode", L"Native", mode, 32, ini.c_str());
+    const auto requested = !_wcsicmp(mode, L"Windowed") ? Window::Windowed :
+                           !_wcsicmp(mode, L"Borderless") ? Window::Borderless : Window::Native;
+    if (!readInt(L"LiveDisplayChanges", 0) || (oldMode != Window::Windowed && oldMode != Window::Borderless) ||
+        requested == Window::Native)
+    {
+        log("Display change requires restart; pending recovery journal retained");
+        return;
+    }
+    U32 size = renderSize.load();
+    const int w = readInt(L"Width", 0), h = readInt(L"Height", 0);
+    if (w >= 640 && w <= 16384 && h >= 480 && h <= 16384)
+        size = (static_cast<U32>(w) << 16) | static_cast<U32>(h);
+    LONG_PTR style{};
+    RECT rect{};
+    if (!GetWindowRect(window, &t.outer) || !desktopRect(window, requested, size, style, rect, t.target) ||
+        !DisplayRecovery::ActivateLive())
+    {
+        log("Native desktop trial unavailable; restart required");
+        return;
+    }
+    t.window = window;
+    t.style = GetWindowLongPtrW(window, GWL_STYLE);
+    t.oldMode = oldMode;
+    t.oldSize = renderSize.load();
+    t.frame = presentedFrames.load();
+    desktopModeOverride = static_cast<int>(requested);
+    desktopSizeOverride = t.target;
+    t.state = DesktopTrial::State::Applying;
+    if (!placeDesktop(window, style, rect))
+    {
+        rollbackDesktop(owner);
+        return;
+    }
+    owner[desktopResizeProfiles[desktopEdition - 1].flag] = 1;
+    log("Native desktop resize queued; waiting for matching presentation");
+}
+
+void __fastcall pollDesktop(void *self, void *)
+{
+    if (desktopEdition == 3)
+        nativeDesktopUpdate(self);
+    static thread_local bool updating = false;
+    if (!updating)
+    {
+        struct UpdateScope
+        {
+            bool &flag;
+            explicit UpdateScope(bool &value) : flag(value)
+            {
+                flag = true;
+            }
+
+            ~UpdateScope()
+            {
+                flag = false;
+            }
+        } scope(updating);
+        updateDesktop(static_cast<BYTE *>(self));
+    }
+    if (desktopEdition != 3)
+        nativeDesktopUpdate(self);
+}
+
+bool installDesktopResize(int edition)
+{
+    const auto &p = desktopResizeProfiles[edition - 1];
+    constexpr BYTE previous[][3] = {{0x8b, 0x4f, 0x0c}, {0x8b, 0x4f, 0x04}, {0xd0, 0x8b, 0xce}};
+    constexpr BYTE tail9[] = {0x8b, 0x4c, 0x24, 0x18, 0x5f};
+    constexpr BYTE tail11[] = {0x80, 0x7e, 0x61, 0x00, 0x74, 0x0d, 0x6a, 0x01, 0x8b, 0xce};
+    constexpr BYTE poll1[] = {0x56, 0x8b, 0xf1, 0x80, 0x7e, 0x5c, 0x00, 0x74, 0x0b};
+    constexpr BYTE poll2[] = {0x56, 0x8b, 0xf1, 0x80, 0xbe, 0x3d, 0x01, 0x00, 0x00, 0x00, 0x74, 0x0e};
+    constexpr BYTE poll3[] = {0x56, 0x8b, 0xf1, 0x8b, 0x46, 0x10, 0x50, 0xff, 0x15};
+    const BYTE *entry = edition == 1 ? poll1 : edition == 2 ? poll2 : poll3;
+    const size_t length = edition == 1 ? sizeof(poll1) : edition == 2 ? sizeof(poll2) : sizeof(poll3);
+    if (!matchesCall(p.site, p.native) || std::memcmp(base + p.site - 3, previous[edition - 1], 3) ||
+        std::memcmp(base + p.native, entry, length) ||
+        std::memcmp(base + p.site + 5, edition == 3 ? tail11 : tail9, edition == 3 ? sizeof(tail11) : sizeof(tail9)))
+    {
+        log("Native desktop resize guard mismatch; restart required");
+        return false;
+    }
+    desktopEdition = edition;
+    nativeDesktopUpdate = reinterpret_cast<DesktopUpdate>(base + p.native);
+    if (!write32(p.site + 1, reinterpret_cast<U32>(pollDesktop) - reinterpret_cast<U32>(base + p.site + 5)))
+        return false;
+    log("Native desktop resize dispatch installed");
+    return true;
+}
 }
 
 extern "C" __declspec(dllexport) void __cdecl InfinityFixInitialize()
@@ -1846,7 +2734,17 @@ extern "C" __declspec(dllexport) void __cdecl InfinityFixInitialize()
     try
     {
         base = reinterpret_cast<BYTE *>(GetModuleHandleW(nullptr));
-        readConfig();
+        int argc = 0;
+        LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        bool safe = false;
+        if (argv)
+        {
+            for (int i = 1; i < argc; ++i)
+                if (!_wcsicmp(argv[i], L"-infinityfix-safe"))
+                    safe = true;
+            LocalFree(argv);
+        }
+        readConfig(safe);
         resetLog();
         log("--- InfinityFix " INFINITYFIX_VERSION " startup ---");
 
@@ -1896,42 +2794,48 @@ extern "C" __declspec(dllexport) void __cdecl InfinityFixInitialize()
             return;
         }
         const int edition = game3 ? 3 : game2 ? 2 : 1;
-        int argc = 0;
-        LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-        bool safe = false;
-        if (argv)
-        {
-            for (int i = 1; i < argc; ++i)
-                if (!_wcsicmp(argv[i], L"-infinityfix-safe"))
-                    safe = true;
-            LocalFree(argv);
-        }
         if (safe)
         {
             cfg = Settings{};
             cfg.expand = false;
             log("Safe startup: graphics overrides disabled for this launch");
         }
+        initializeLive(safe);
+        DisplayRecovery::SetLogger(log);
         log(game3   ? "Game profile: Disney Infinity 3.0"
             : game2 ? "Game profile: Disney Infinity 2.0"
                     : "Game profile: Disney Infinity 1.0");
         if (cfg.dpi)
         {
             auto user = GetModuleHandleW(L"user32.dll");
+            using Context = BOOL(WINAPI *)(HANDLE);
             using DPI = BOOL(WINAPI *)();
-            auto f = reinterpret_cast<DPI>(GetProcAddress(user, "SetProcessDPIAware"));
-            if (f)
-                f();
+            auto context = reinterpret_cast<Context>(GetProcAddress(user, "SetProcessDpiAwarenessContext"));
+            auto system = reinterpret_cast<DPI>(GetProcAddress(user, "SetProcessDPIAware"));
+            if (cfg.dpi == 2 && context && context(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4))))
+                log("Per-monitor V2 DPI awareness enabled");
+            else if (system && system())
+                log("System DPI awareness enabled");
+            else
+                log("DPI awareness unchanged (already set or unsupported)");
         }
         if (game3)
             initializeTrace11(cfg.window == Window::Windowed || cfg.window == Window::Borderless);
         QualityOfLife::Initialize(ini, edition, log);
+        if (!safe)
+            installCameraProjection(edition);
+        if (!safe)
+            installHudViewport(edition);
+        if (!safe)
+            installMovieFraming(edition);
         skipStartupLogos(edition);
         extendModes(edition);
         if (game3)
             installGraphics3();
         else
             installGraphics(edition);
+        if (!safe && (cfg.window == Window::Windowed || cfg.window == Window::Borderless) && (!game3 || nativeDesktopMode11))
+            installDesktopResize(edition);
         NativeMenu::Initialize(base, ini, log, edition);
         ControllerFix::Initialize(base, ini, log, edition);
         log("InfinityFix initialized");

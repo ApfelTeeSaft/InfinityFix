@@ -85,7 +85,10 @@ def recognized(current, original, patched):
         expected = o if legacy else n
         if any(c.read(name) != expected.read(name) for name in c.namelist() if name not in (ABOUT, VIDEO)):
             return False
-        if c.read(VIDEO) != n.read(VIDEO) and not legacy:
+        if c.read(VIDEO) != n.read(VIDEO) and not legacy and m.sha(c.read(VIDEO)) not in (
+                'b92a5e3189d5847a8f39d6b74448dcf4c8f9dd356f9e8d0b40f575e1792c913d',
+                '7c2dae89f76f6eeed9b9f1c42cdde659284321de1213a8257d68033a36072067',
+                '95cbdea5d2394cb232859d591841331d4913068c5357cfad51cda12e189f6449'):
             return False
         for v in re.findall(rb'InfinityFix ([0-9.]{5,32})\nMade by ApfelTeeSaft\x00', c.read(ABOUT)):
             if c.read(ABOUT) == patch_about(o.read(ABOUT), v.decode('ascii')):
