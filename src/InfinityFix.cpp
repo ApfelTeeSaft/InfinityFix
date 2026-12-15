@@ -54,6 +54,20 @@ struct Settings
 
 std::wstring ini, logfile;
 std::mutex logLock, hookLock;
+constexpr size_t logLimit = 1024 * 1024;
+size_t logBytes = 0;
+bool logReady = false;
+
+void resetLog()
+{
+    std::lock_guard<std::mutex> l(logLock);
+    FILE *f = nullptr;
+    logReady = !_wfopen_s(&f, logfile.c_str(), L"wb") && f;
+    logBytes = 0;
+    if (f)
+        std::fclose(f);
+}
+
 std::array<Mode, 1024> modes{};
 std::vector<std::pair<void **, void *>> hooks;
 BYTE *base = nullptr;
@@ -61,10 +75,14 @@ BYTE *base = nullptr;
 void log(const char *msg)
 {
     std::lock_guard<std::mutex> l(logLock);
+    const size_t length = std::strlen(msg);
+    if (!logReady || length >= logLimit || logBytes > logLimit - length - 1)
+        return;
     FILE *f = nullptr;
-    if (!_wfopen_s(&f, logfile.c_str(), L"a") && f)
+    if (!_wfopen_s(&f, logfile.c_str(), L"ab") && f)
     {
-        std::fprintf(f, "%s\n", msg);
+        logBytes += std::fwrite(msg, 1, length, f);
+        logBytes += std::fwrite("\n", 1, 1, f);
         std::fclose(f);
     }
 }
@@ -164,11 +182,13 @@ struct LogoPlayback
     U32 play;
     U32 pollOperand;
     U32 poll;
+    U32 frameCheck;
+    U32 handleOffset;
 };
 
 constexpr LogoPlayback sequelLogos[] = {
-    {0xc8de49, 0x2c0e00, 0xc8de57, 0x2c1bb0, 0x2c1c71, 0x2c0f20},
-    {0xf8d776, 0x27d760, 0xf8d784, 0x27f000, 0x27f0d1, 0x27d8b0}
+    {0xc8de49, 0x2c0e00, 0xc8de57, 0x2c1bb0, 0x2c1c71, 0x2c0f20, 0x2c1a49, 0x384},
+    {0xf8d776, 0x27d760, 0xf8d784, 0x27f000, 0x27f0d1, 0x27d8b0, 0x27ec6d, 0x44}
 };
 
 using EnqueueLogo = bool(__thiscall *)(void *, const char *, int, float, int);
@@ -179,15 +199,16 @@ PlayLogo originalPlayLogo{};
 PollLogo originalPollLogo{};
 std::atomic<U32> presentedFrames{0};
 
+U32 movieHandleOffset{};
+
 struct LogoState
 {
+    void *owner = nullptr;
     bool queued = false;
-    bool primed = false;
     bool active = false;
     bool requested = false;
-    U32 startFrame = 0;
     ULONGLONG startTime = 0;
-    ULONGLONG minimumTime = 2000;
+    ULONGLONG minimumTime = 0;
 };
 
 thread_local LogoState logoState;
@@ -203,46 +224,69 @@ bool isStartupLogo(const char *name)
     return false;
 }
 
+BYTE *currentMovie(void *owner)
+{
+    if (!owner || !movieHandleOffset)
+        return nullptr;
+    BYTE *player{};
+    std::memcpy(&player, owner, sizeof(player));
+    if (!player)
+        return nullptr;
+    BYTE *handle{};
+    std::memcpy(&handle, player + movieHandleOffset, sizeof(handle));
+    return handle;
+}
+
 bool __fastcall enqueueStartupLogo(void *self, void *, const char *name, int skippable, float minimum, int flags)
 {
-    logoState.queued = false;
-    const bool eligible = skippable && isStartupLogo(name);
+    logoState = {};
+    const bool eligible = skippable && isStartupLogo(name) && minimum >= -1.0f && minimum < 60.0f;
     const bool result = originalEnqueueLogo(self, name, skippable, minimum, flags);
+    logoState.owner = self;
     logoState.queued = eligible && result;
-    logoState.minimumTime = minimum > 2.0f && minimum < 60.0f ? static_cast<ULONGLONG>(minimum * 1000.0f) : 2000;
+    if (logoState.queued)
+    {
+        logoState.minimumTime = static_cast<ULONGLONG>(std::max(minimum, 0.0f) * 1000.0f);
+        char msg[160];
+        std::snprintf(msg, sizeof(msg), "Startup logo queued: %s (minimum %llu ms)", name, logoState.minimumTime);
+        log(msg);
+    }
     return result;
 }
 
 bool __fastcall playStartupLogo(void *self, void *, BYTE *interrupted)
 {
-    const bool eligible = logoState.queued;
+    const bool eligible = logoState.queued && logoState.owner == self && !currentMovie(self);
     logoState.queued = false;
-    logoState.active = eligible && logoState.primed;
+    logoState.active = eligible;
     logoState.requested = false;
-    logoState.startFrame = presentedFrames.load(std::memory_order_relaxed);
     logoState.startTime = GetTickCount64();
-    const bool result = originalPlayLogo(self, interrupted);
-    if (eligible && !logoState.primed && result &&
-        presentedFrames.load(std::memory_order_relaxed) != logoState.startFrame)
-    {
-        logoState.primed = true;
-        log("Startup logo: native playback established");
-    }
-    else if (eligible && !logoState.requested)
-        log("Startup logo: normal playback retained");
-    logoState.active = false;
-    return result;
+    const bool moreMovies = originalPlayLogo(self, interrupted);
+    if (eligible)
+        log(logoState.requested ? "Startup logo: native playback cleanup returned" :
+                                  "Startup logo: normal playback retained");
+    logoState = {};
+    return moreMovies;
 }
 
 int __fastcall pollStartupLogo(void *self, void *)
 {
     const int result = originalPollLogo(self);
-    if (!RuntimePolicy::CanSkipLogo(result != 0, logoState.active, logoState.requested,
-                                    GetTickCount64() - logoState.startTime, logoState.minimumTime,
-                                    logoState.startFrame, presentedFrames.load(std::memory_order_relaxed)))
+    if (result || !logoState.active || logoState.owner != self || logoState.requested)
+        return result;
+    const auto handle = currentMovie(self);
+    if (!handle)
+        return result;
+    U32 total{}, frame{};
+    std::memcpy(&total, handle + 8, sizeof(total));
+    std::memcpy(&frame, handle + 12, sizeof(frame));
+    if (!RuntimePolicy::CanSkipLogo(false, true, false, GetTickCount64() - logoState.startTime,
+                                    logoState.minimumTime, frame, total))
         return result;
     logoState.requested = true;
-    log("Startup logo: requesting native movie skip");
+    char msg[128];
+    std::snprintf(msg, sizeof(msg), "Startup logo: requesting native skip at Bink frame %u/%u", frame, total);
+    log(msg);
     return 1;
 }
 
@@ -257,11 +301,21 @@ bool installSequelLogoPlayback(int edition)
     const U32 image = reinterpret_cast<U32>(base);
     constexpr BYTE movCallback[] = {0xc7, 0x44, 0x24, 0x24};
     constexpr BYTE pollEntry[] = {0x83, 0xec, 0x0c, 0x55, 0x8b, 0xe9};
-    if (!matchesCall(p.enqueueCall, p.enqueue) || !matchesCall(p.playCall, p.play) ||
+    constexpr BYTE frameCheck2[] = {0x8b, 0x86, 0x84, 0x03, 0x00, 0x00, 0x8b, 0x48, 0x0c, 0x3b, 0x48, 0x08};
+    constexpr BYTE frameCheck3[] = {0x8b, 0x46, 0x44, 0x8b, 0x48, 0x0c, 0x3b, 0x48, 0x08};
+    constexpr BYTE resetHandle2[] = {0xc7, 0x86, 0x84, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    constexpr BYTE resetHandle3[] = {0xc7, 0x46, 0x44, 0x00, 0x00, 0x00, 0x00};
+    const bool frameGuard = edition == 2 ?
+        !std::memcmp(base + p.frameCheck, frameCheck2, sizeof(frameCheck2)) &&
+        !std::memcmp(base + 0x2c1b74, resetHandle2, sizeof(resetHandle2)) :
+        !std::memcmp(base + p.frameCheck, frameCheck3, sizeof(frameCheck3)) &&
+        !std::memcmp(base + 0x27ed7e, resetHandle3, sizeof(resetHandle3));
+    if (!frameGuard || !matchesCall(p.enqueueCall, p.enqueue) || !matchesCall(p.playCall, p.play) ||
         std::memcmp(base + p.pollOperand - 4, movCallback, sizeof(movCallback)) ||
         read32(p.pollOperand) != image + p.poll || std::memcmp(base + p.poll, pollEntry, sizeof(pollEntry)))
         return false;
 
+    movieHandleOffset = p.handleOffset;
     originalEnqueueLogo = reinterpret_cast<EnqueueLogo>(base + p.enqueue);
     originalPlayLogo = reinterpret_cast<PlayLogo>(base + p.play);
     originalPollLogo = reinterpret_cast<PollLogo>(base + p.poll);
@@ -1012,187 +1066,432 @@ FARPROC WINAPI onGPA(HMODULE m, LPCSTR name)
     return f;
 }
 
-constexpr U32 windowProcOperand11 = 0x7a8c8;
-constexpr U32 windowProcRva11 = 0x7a870;
-constexpr U32 windowObjectRva11 = 0x1d50b24;
-WNDPROC nativeWindowProc11{};
-UINT windowMessage11 = 0;
-std::atomic<HWND> pendingWindow11{nullptr}, postedWindow11{nullptr}, appliedWindow11{nullptr};
+constexpr U32 windowConfigurationCall11 = 0x7a902;
+constexpr U32 windowConfigurationRva11 = 0x45be0;
+constexpr U32 windowStyleAdjust11 = 0x7a94b;
+constexpr U32 windowStyleCreate11 = 0x7a9ad;
+constexpr U32 focusFullscreen11 = 0x7c6f4;
+constexpr U32 fullscreenToggle11 = 0x3e941;
+constexpr U32 startupPosition11 = 0x7a23c;
+constexpr U32 initialWindowed11 = 0x79edf;
 
-bool windowedOverride11()
+using WindowConfiguration11 = void(__thiscall *)(BYTE *);
+WindowConfiguration11 nativeWindowConfiguration11{};
+bool nativeDesktopMode11 = false;
+wchar_t diagnosticPath11[32768]{};
+volatile LONG exceptionCount11 = 0;
+std::atomic<size_t> traceBytes11{0};
+bool traceReady11 = false;
+
+bool traceBudget11(size_t count)
 {
-    return windowMessage11 && (cfg.window == Window::Windowed || cfg.window == Window::Borderless);
+    size_t used = traceBytes11.load(std::memory_order_relaxed);
+    while (used <= logLimit && count <= logLimit - used)
+    {
+        if (traceBytes11.compare_exchange_weak(used, used + count, std::memory_order_relaxed))
+            return true;
+    }
+    return false;
 }
 
-BYTE *windowOwner11(HWND wnd, IDXGISwapChain *sc = nullptr)
+void trace11(const char *message)
 {
-    BYTE *owner = reinterpret_cast<BYTE *>(read32(windowObjectRva11));
-    if (!owner || !wnd)
-        return nullptr;
-    IDXGISwapChain *owned{};
-    HWND handle{};
-    std::memcpy(&owned, owner + 4, sizeof(owned));
-    std::memcpy(&handle, owner + 0x10, sizeof(handle));
-    return owned && handle == wnd && (!sc || owned == sc) ? owner : nullptr;
+    if (!traceReady11)
+        return;
+    char line[512];
+    const int count = std::snprintf(line, sizeof(line), "%llu T%lu %s\r\n",
+                                    static_cast<unsigned long long>(GetTickCount64()), GetCurrentThreadId(), message);
+    if (count <= 0)
+        return;
+    const auto length = static_cast<DWORD>(std::min<int>(count, sizeof(line) - 1));
+    if (!traceBudget11(length))
+        return;
+    HANDLE file = CreateFileW(diagnosticPath11, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    DWORD written{};
+    WriteFile(file, line, length, &written, nullptr);
+    CloseHandle(file);
 }
 
-bool windowReady11(HWND wnd)
+LONG CALLBACK exception11(EXCEPTION_POINTERS *info)
 {
-    auto owner = windowOwner11(wnd);
+    if (!info || !info->ExceptionRecord || !info->ContextRecord)
+        return EXCEPTION_CONTINUE_SEARCH;
+    const auto *record = info->ExceptionRecord;
+    if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION &&
+        record->ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION &&
+        record->ExceptionCode != EXCEPTION_INT_DIVIDE_BY_ZERO)
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (InterlockedIncrement(&exceptionCount11) > 16)
+        return EXCEPTION_CONTINUE_SEARCH;
+    MEMORY_BASIC_INFORMATION memory{};
+    const bool found = VirtualQuery(record->ExceptionAddress, &memory, sizeof(memory)) != 0;
+    char module[MAX_PATH]{};
+    if (found)
+        GetModuleFileNameA(static_cast<HMODULE>(memory.AllocationBase), module, MAX_PATH);
+    module[MAX_PATH - 1] = '\0';
+    const char *name = std::strrchr(module, '\\');
+    name = name ? name + 1 : module;
+    const auto offset = found ? reinterpret_cast<U32>(record->ExceptionAddress) -
+                               reinterpret_cast<U32>(memory.AllocationBase) : 0;
+    char text[400];
+    std::snprintf(text, sizeof(text), "Exception %08lx module=%s RVA=%08x", record->ExceptionCode, name, offset);
+    trace11(text);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void initializeTrace11(bool enable)
+{
+    const auto path = std::filesystem::path(ini).parent_path() / L"InfinityFix-DI3-display.log";
+    if (path.native().size() >= std::size(diagnosticPath11))
+        return;
+    std::wmemcpy(diagnosticPath11, path.c_str(), path.native().size() + 1);
+    if (!enable && GetFileAttributesW(diagnosticPath11) == INVALID_FILE_ATTRIBUTES)
+        return;
+    HANDLE file = CreateFileW(diagnosticPath11, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    CloseHandle(file);
+    traceBytes11.store(0, std::memory_order_relaxed);
+    traceReady11 = enable;
+    if (enable)
+    {
+        trace11("DI3 display diagnostics: native initialization retained");
+        AddVectoredExceptionHandler(0, exception11);
+    }
+}
+
+DWORD desktopStyle11()
+{
+    return cfg.window == Window::Borderless ? WS_POPUP | WS_VISIBLE : WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+}
+
+void __fastcall configureWindow11(BYTE *owner, void *)
+{
+    nativeWindowConfiguration11(owner);
     if (!owner)
-        return false;
-    BYTE *state{};
-    std::memcpy(&state, owner + 0x18, sizeof(state));
-    return state && state[0x55] != 0;
-}
-
-void applyWindow11(HWND wnd)
-{
-    if (!IsWindow(wnd) || IsIconic(wnd))
         return;
-    const auto mon = selectedMonitor(nearest(wnd));
+
     const bool borderless = cfg.window == Window::Borderless;
-    RECT target = monitorRect(mon, !borderless);
-    RECT current{}, client{};
-    if (!GetWindowRect(wnd, &current) || !GetClientRect(wnd, &client))
-        return;
-    const LONG_PTR previous = GetWindowLongPtrW(wnd, GWL_STYLE);
-    const LONG_PTR style = borderless ? (previous & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) | WS_POPUP :
-                                       (previous & ~static_cast<LONG_PTR>(WS_POPUP)) | WS_OVERLAPPEDWINDOW;
-    if (!borderless)
-    {
-        RECT frame{0, 0, 0, 0};
-        if (!AdjustWindowRectEx(&frame, static_cast<DWORD>(style), GetMenu(wnd) != nullptr,
-                                static_cast<DWORD>(GetWindowLongPtrW(wnd, GWL_EXSTYLE))))
-            return;
-        const LONG width = std::min<LONG>(target.right - target.left, (cfg.width ? static_cast<LONG>(cfg.width) :
-                                          client.right - client.left) + frame.right - frame.left);
-        const LONG height = std::min<LONG>(target.bottom - target.top, (cfg.height ? static_cast<LONG>(cfg.height) :
-                                           client.bottom - client.top) + frame.bottom - frame.top);
-        if (width <= 0 || height <= 0)
-            return;
-        target.left += (target.right - target.left - width) / 2;
-        target.top += (target.bottom - target.top - height) / 2;
-        target.right = target.left + width;
-        target.bottom = target.top + height;
-    }
-    UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
-    if (previous != style)
-    {
-        SetLastError(0);
-        if (!SetWindowLongPtrW(wnd, GWL_STYLE, style) && GetLastError())
-        {
-            log("DXGI window style update failed");
-            return;
-        }
-        flags |= SWP_FRAMECHANGED;
-    }
-    if (current.right - current.left == target.right - target.left &&
-        current.bottom - current.top == target.bottom - target.top)
+    const HMONITOR monitor = selectedMonitor(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY));
+    const RECT area = monitorRect(monitor, !borderless);
+    RECT frame{};
+    AdjustWindowRect(&frame, desktopStyle11(), FALSE);
+
+    U32 nativeWidth{}, nativeHeight{};
+    std::memcpy(&nativeWidth, owner + 0x3c, sizeof(nativeWidth));
+    std::memcpy(&nativeHeight, owner + 0x40, sizeof(nativeHeight));
+    const LONG availableWidth = std::max<LONG>(1, area.right - area.left - (frame.right - frame.left));
+    const LONG availableHeight = std::max<LONG>(1, area.bottom - area.top - (frame.bottom - frame.top));
+    const auto size = RuntimePolicy::DesktopSize(borderless, cfg.width ? cfg.width : nativeWidth,
+                                                 cfg.height ? cfg.height : nativeHeight,
+                                                 availableWidth, availableHeight);
+    const LONG width = static_cast<LONG>(size.width);
+    const LONG height = static_cast<LONG>(size.height);
+    const LONG x = area.left + (availableWidth - width) / 2;
+    const LONG y = area.top + (availableHeight - height) / 2;
+
+    owner[0x30] = 0;
+    std::memcpy(owner + 0x34, &x, sizeof(x));
+    std::memcpy(owner + 0x38, &y, sizeof(y));
+    std::memcpy(owner + 0x3c, &width, sizeof(width));
+    std::memcpy(owner + 0x40, &height, sizeof(height));
+
+    char msg[192];
+    std::snprintf(msg, sizeof(msg), "Native %s configuration: %ldx%ld at %ld,%ld, style=0x%08lx",
+                  borderless ? "borderless" : "windowed", width, height, x, y, desktopStyle11());
+    trace11(msg);
+    log(msg);
+}
+
+BOOL WINAPI positionWindow11(HWND window, HWND after, int x, int y, int width, int height, UINT flags)
+{
+    RECT client{}, outer{};
+    const bool ready = GetClientRect(window, &client) && GetWindowRect(window, &outer);
+    if (ready && client.right - client.left == width && client.bottom - client.top == height)
         flags |= SWP_NOSIZE;
-    if (current.left == target.left && current.top == target.top)
-        flags |= SWP_NOMOVE;
-    if ((flags & (SWP_NOSIZE | SWP_NOMOVE | SWP_FRAMECHANGED)) == (SWP_NOSIZE | SWP_NOMOVE))
+    else if (ready && !(flags & SWP_NOSIZE))
     {
-        log("DXGI deferred window mode already active");
-        return;
+        width += (outer.right - outer.left) - (client.right - client.left);
+        height += (outer.bottom - outer.top) - (client.bottom - client.top);
     }
-    if (!SetWindowPos(wnd, nullptr, target.left, target.top, target.right - target.left, target.bottom - target.top, flags))
-    {
-        if (previous != style)
-        {
-            SetWindowLongPtrW(wnd, GWL_STYLE, previous);
-            SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        }
-        log("DXGI deferred window update failed");
-        return;
-    }
-    log("DXGI deferred window mode applied");
+    char msg[160];
+    std::snprintf(msg, sizeof(msg), "Native startup SetWindowPos begin %d,%d %dx%d flags=%x", x, y, width, height, flags);
+    trace11(msg);
+    const BOOL result = SetWindowPos(window, after, x, y, width, height, flags);
+    std::snprintf(msg, sizeof(msg), "Native startup SetWindowPos end result=%d", result);
+    trace11(msg);
+    return result;
 }
 
-LRESULT CALLBACK onWindowMessage11(HWND wnd, UINT message, WPARAM wparam, LPARAM lparam)
+constexpr U32 focusMinimize11 = 0x7c6e0;
+constexpr U32 focusRestoreCall11 = 0x7c6f8;
+constexpr U32 focusReleaseCall11 = 0x7c705;
+constexpr U32 nativeFocusTransition11 = 0x7c590;
+
+BOOL WINAPI focusShowWindow11(HWND window, int command)
 {
-    if (windowMessage11 && message == windowMessage11)
+    if (nativeDesktopMode11 && command == SW_MINIMIZE)
     {
-        HWND expected = wnd;
-        if (postedWindow11.compare_exchange_strong(expected, nullptr))
-        {
-            if (IsIconic(wnd) || !windowReady11(wnd))
-                pendingWindow11.store(wnd);
-            else if (appliedWindow11.exchange(wnd) != wnd)
-            {
-                if (auto owner = windowOwner11(wnd))
-                    owner[0x30] = 0;
-                applyWindow11(wnd);
-            }
-        }
-        return 0;
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true))
+            trace11("Desktop focus poll: automatic minimize suppressed");
+        return IsWindowVisible(window);
     }
-    if (message == WM_NCDESTROY)
-    {
-        HWND expected = wnd;
-        pendingWindow11.compare_exchange_strong(expected, nullptr);
-        expected = wnd;
-        postedWindow11.compare_exchange_strong(expected, nullptr);
-        expected = wnd;
-        appliedWindow11.compare_exchange_strong(expected, nullptr);
-    }
-    return nativeWindowProc11(wnd, message, wparam, lparam);
+    return ShowWindow(window, command);
 }
 
-bool installWindowProc11()
+using NativeFocusTransition11 = void(__thiscall *)(BYTE *, int, int);
+
+void __fastcall focusTransition11(BYTE *owner, void *, int fullscreen, int restore)
 {
-    constexpr BYTE instruction[] = {0xc7, 0x44, 0x24, 0x24};
-    constexpr BYTE entry[] = {0x8b, 0x0d};
-    constexpr BYTE ready[] = {0xc6, 0x42, 0x55, 0x01};
-    constexpr BYTE fullscreenState[] = {0x88, 0x46, 0x30};
-    if (std::memcmp(base + 0x7a2e6, ready, sizeof(ready)) ||
-        std::memcmp(base + 0x7af36, fullscreenState, sizeof(fullscreenState)) ||
-        std::memcmp(base + windowProcOperand11 - 4, instruction, sizeof(instruction)) ||
-        read32(windowProcOperand11) != reinterpret_cast<U32>(base) + windowProcRva11 ||
-        std::memcmp(base + windowProcRva11, entry, sizeof(entry)) ||
-        read32(windowProcRva11 + 2) != reinterpret_cast<U32>(base) + windowObjectRva11)
+    auto native = reinterpret_cast<NativeFocusTransition11>(base + nativeFocusTransition11);
+    if (!nativeDesktopMode11 || !owner)
+    {
+        native(owner, fullscreen, restore);
+        return;
+    }
+    IDXGISwapChain *chain{};
+    std::memcpy(&chain, owner + 4, sizeof(chain));
+    BOOL exclusive = TRUE;
+    if (chain && SUCCEEDED(chain->GetFullscreenState(&exclusive, nullptr)) && !exclusive)
+    {
+        const U32 idle = 0;
+        std::memcpy(owner + 0x64, &idle, sizeof(idle));
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true))
+            trace11("Desktop focus poll: redundant windowed transition suppressed");
+        return;
+    }
+    trace11("Desktop focus poll: native transition begin");
+    native(owner, 0, restore);
+    trace11("Desktop focus poll: native transition end");
+}
+
+struct DisplayPatch11
+{
+    U32 rva;
+    size_t size;
+    std::array<BYTE, 7> original;
+    std::array<BYTE, 7> replacement;
+};
+
+bool installNativeDesktopMode11()
+{
+    constexpr BYTE configurationEntry[] = {0x83, 0xec, 0x14, 0x56};
+    constexpr BYTE windowEntry[] = {0x83, 0xec, 0x3c, 0x53, 0x56, 0x8b, 0xf1};
+    constexpr BYTE focusRequest[] = {0x6a, 0x01, 0x6a, 0x01, 0x8b, 0xce};
+    constexpr BYTE resizeEntry[] = {0x51, 0x50, 0xff, 0xd2};
+    constexpr BYTE nativeWindowBranch[] = {0x75, 0x2f};
+    constexpr BYTE focusReset[] = {0xc7, 0x46, 0x64, 0x00, 0x00, 0x00, 0x00};
+    constexpr BYTE zeroDescriptor[] = {0x6a, 0x3c, 0x33, 0xed, 0x8d, 0x84, 0x24, 0x90, 0x00, 0x00, 0x00,
+                                       0x55, 0x50};
+    if (!matchesCall(windowConfigurationCall11, windowConfigurationRva11) ||
+        !matchesCall(fullscreenToggle11, 0x7af10) || !matchesCall(focusRestoreCall11, nativeFocusTransition11) ||
+        !matchesCall(focusReleaseCall11, nativeFocusTransition11) || !matchesCall(0x7a537, 0x79e50) ||
+        std::memcmp(base + 0x7c66d, focusReset, sizeof(focusReset)) ||
+        base[focusMinimize11] != 0xff || base[focusMinimize11 + 1] != 0x15 ||
+        read32(focusMinimize11 + 2) != reinterpret_cast<U32>(base) + 0x16e32f4 ||
+        !matchesCall(0x79f55, 0xeb97bf) || !matchesCall(0x79ea9, 0xeba830) ||
+        std::memcmp(base + 0x79e66, zeroDescriptor, sizeof(zeroDescriptor)) ||
+        std::memcmp(base + windowConfigurationRva11, configurationEntry, sizeof(configurationEntry)) ||
+        std::memcmp(base + 0x7a880, windowEntry, sizeof(windowEntry)) ||
+        std::memcmp(base + 0x7c6f2, focusRequest, sizeof(focusRequest)) ||
+        std::memcmp(base + 0x79fb4, resizeEntry, sizeof(resizeEntry)) ||
+        std::memcmp(base + 0x7a213, nativeWindowBranch, sizeof(nativeWindowBranch)) ||
+        base[startupPosition11] != 0xff || base[startupPosition11 + 1] != 0x15 ||
+        read32(startupPosition11 + 2) != reinterpret_cast<U32>(base) + 0x16e3368 ||
+        base[windowStyleAdjust11 - 1] != 0x68 || base[windowStyleCreate11 - 1] != 0x68)
         return false;
-    nativeWindowProc11 = reinterpret_cast<WNDPROC>(base + windowProcRva11);
-    windowMessage11 = RegisterWindowMessageW(L"InfinityFix.DXGI.WindowMode.1");
-    if (!windowMessage11 || !write32(windowProcOperand11, reinterpret_cast<U32>(onWindowMessage11)))
+
+    const DWORD style = desktopStyle11();
+    const U32 displacement = reinterpret_cast<U32>(configureWindow11) -
+                             reinterpret_cast<U32>(base) - windowConfigurationCall11 - 5;
+    const U32 positionDisplacement = reinterpret_cast<U32>(positionWindow11) -
+                                     reinterpret_cast<U32>(base) - startupPosition11 - 5;
+    DisplayPatch11 patches[] = {
+        {windowConfigurationCall11, 5, {0xe8, 0xd9, 0xb2, 0xfc, 0xff}, {0xe8}},
+        {windowStyleAdjust11, 4, {0x00, 0x00, 0xcf, 0x10}, {}},
+        {windowStyleCreate11, 4, {0x00, 0x00, 0xcf, 0x10}, {}},
+        {startupPosition11, 6, {0xff, 0x15}, {0xe8, 0, 0, 0, 0, 0x90}},
+        {initialWindowed11, 7, {0x89, 0xac, 0x24, 0xc8, 0x00, 0x00, 0x00},
+                              {0xff, 0x84, 0x24, 0xc8, 0x00, 0x00, 0x00}},
+        {focusFullscreen11, 2, {0x6a, 0x01}, {0x6a, 0x00}},
+        {focusMinimize11, 6, {0xff, 0x15}, {0xe8, 0, 0, 0, 0, 0x90}},
+        {focusRestoreCall11, 5, {0xe8, 0x93, 0xfe, 0xff, 0xff}, {0xe8}},
+        {focusReleaseCall11, 5, {0xe8, 0x86, 0xfe, 0xff, 0xff}, {0xe8}},
+        {fullscreenToggle11, 5, {0xe8, 0xca, 0xc5, 0x03, 0x00}, {0x90, 0x90, 0x90, 0x90, 0x90}}
+    };
+    const U32 positionIat = reinterpret_cast<U32>(base) + 0x16e3368;
+    std::memcpy(patches[0].replacement.data() + 1, &displacement, sizeof(displacement));
+    std::memcpy(patches[1].replacement.data(), &style, sizeof(style));
+    std::memcpy(patches[2].replacement.data(), &style, sizeof(style));
+    std::memcpy(patches[3].original.data() + 2, &positionIat, sizeof(positionIat));
+    std::memcpy(patches[3].replacement.data() + 1, &positionDisplacement, sizeof(positionDisplacement));
+    for (auto &patch : patches)
     {
-        windowMessage11 = 0;
+        if (patch.rva == focusMinimize11)
+        {
+            const U32 iat = reinterpret_cast<U32>(base) + 0x16e32f4;
+            const U32 offset = reinterpret_cast<U32>(focusShowWindow11) - reinterpret_cast<U32>(base) - patch.rva - 5;
+            std::memcpy(patch.original.data() + 2, &iat, sizeof(iat));
+            std::memcpy(patch.replacement.data() + 1, &offset, sizeof(offset));
+        }
+        else if (patch.rva == focusRestoreCall11 || patch.rva == focusReleaseCall11)
+        {
+            const U32 offset = reinterpret_cast<U32>(focusTransition11) - reinterpret_cast<U32>(base) - patch.rva - 5;
+            std::memcpy(patch.replacement.data() + 1, &offset, sizeof(offset));
+        }
+    }
+
+    for (const auto &patch : patches)
+        if (std::memcmp(base + patch.rva, patch.original.data(), patch.size))
+            return false;
+
+    nativeWindowConfiguration11 = reinterpret_cast<WindowConfiguration11>(base + windowConfigurationRva11);
+    size_t done = 0;
+    for (; done < std::size(patches); ++done)
+    {
+        const auto &patch = patches[done];
+        if (!writeMemory(base + patch.rva, patch.replacement.data(), patch.size))
+            break;
+    }
+    if (done == std::size(patches))
+        return true;
+    while (done)
+    {
+        const auto &patch = patches[--done];
+        writeMemory(base + patch.rva, patch.original.data(), patch.size);
+    }
+    return false;
+}
+
+struct MovieTrace11
+{
+    unsigned calls = 0;
+    ULONGLONG last = 0;
+
+    bool sample()
+    {
+        const auto now = GetTickCount64();
+        if (calls < 6 || now - last >= 2000)
+        {
+            if (calls < 6)
+                ++calls;
+            last = now;
+            return true;
+        }
         return false;
     }
-    return true;
+};
+
+bool __fastcall traceMoviePump11(void *self, void *)
+{
+    static thread_local MovieTrace11 rate;
+    const bool sample = rate.sample();
+    if (sample)
+        trace11("Movie message pump begin");
+    const auto result = reinterpret_cast<bool(__thiscall *)(void *)>(base + 0x7a7f0)(self);
+    if (sample)
+        trace11("Movie message pump end");
+    return result;
 }
 
-void queueWindow11(IDXGISwapChain *sc)
+void __fastcall traceMovieDecode11(void *self, void *)
 {
-    HWND wnd = pendingWindow11.load();
-    if (!wnd || IsIconic(wnd) || appliedWindow11.load() == wnd || postedWindow11.load())
-        return;
-    DXGI_SWAP_CHAIN_DESC actual{};
-    if (FAILED(sc->GetDesc(&actual)) || actual.OutputWindow != wnd || !actual.Windowed)
-        return;
-    HWND empty = nullptr;
-    if (!postedWindow11.compare_exchange_strong(empty, wnd))
-        return;
-    HWND expected = wnd;
-    if (!pendingWindow11.compare_exchange_strong(expected, nullptr))
-    {
-        postedWindow11.compare_exchange_strong(wnd, nullptr);
-        return;
-    }
-    if (!PostMessageW(wnd, windowMessage11, 0, 0))
-    {
-        HWND posted = wnd;
-        postedWindow11.compare_exchange_strong(posted, nullptr);
-        if (IsWindow(wnd))
-            pendingWindow11.store(wnd);
-    }
+    static thread_local MovieTrace11 rate;
+    const bool sample = rate.sample();
+    if (sample)
+        trace11("Movie decode and advance begin");
+    reinterpret_cast<void(__thiscall *)(void *)>(base + 0x27db10)(self);
+    if (sample)
+        trace11("Movie decode and advance end");
 }
 
-void syncWindowedState11(IDXGISwapChain *sc)
+void __cdecl traceMovieSubmit11()
 {
-    if (auto owner = windowOwner11(gameWindow, sc))
-        owner[0x30] = 0;
+    static thread_local MovieTrace11 rate;
+    const bool sample = rate.sample();
+    if (sample)
+        trace11("Movie renderer submit begin");
+    reinterpret_cast<void(__cdecl *)()>(base + 0x7f0a0)();
+    if (sample)
+        trace11("Movie renderer submit end");
+}
+
+void __fastcall traceMovieFocus11(void *self, void *)
+{
+    static thread_local MovieTrace11 rate;
+    const bool sample = rate.sample();
+    if (sample)
+        trace11("Movie focus update begin");
+    reinterpret_cast<void(__thiscall *)(void *)>(base + 0x7c690)(self);
+    if (sample)
+        trace11("Movie focus update end");
+}
+
+int WINAPI traceMovieWait11(const BYTE *handle)
+{
+    static thread_local MovieTrace11 rate;
+    const bool sample = rate.sample();
+    if (sample)
+        trace11("BinkWait begin");
+    const int result = reinterpret_cast<int(WINAPI *)(const BYTE *)>(read32(0x16e34b8))(handle);
+    if (sample)
+    {
+        char msg[100];
+        U32 frame = 0;
+        if (handle)
+            std::memcpy(&frame, handle + 0xc, sizeof(frame));
+        std::snprintf(msg, sizeof(msg), "BinkWait end result=%d frame=%u", result, frame);
+        trace11(msg);
+    }
+    return result;
+}
+
+bool installMovieTrace11()
+{
+    constexpr U32 waitSite = 0x27ece4;
+    if (base[waitSite] != 0xff || base[waitSite + 1] != 0x15 ||
+        read32(waitSite + 2) != reinterpret_cast<U32>(base) + 0x16e34b8)
+        return false;
+    struct Call
+    {
+        U32 site, target, replacement;
+    };
+    const Call calls[] = {
+        {0x27ec99, 0x7a7f0, reinterpret_cast<U32>(traceMoviePump11)},
+        {0x27ed04, 0x27db10, reinterpret_cast<U32>(traceMovieDecode11)},
+        {0x27ed27, 0x7f0a0, reinterpret_cast<U32>(traceMovieSubmit11)},
+        {0x27ed44, 0x7c690, reinterpret_cast<U32>(traceMovieFocus11)}
+    };
+    for (const auto &call : calls)
+        if (!matchesCall(call.site, call.target))
+            return false;
+    size_t done = 0;
+    for (; done < std::size(calls); ++done)
+    {
+        const auto &call = calls[done];
+        if (!write32(call.site + 1, call.replacement - reinterpret_cast<U32>(base) - call.site - 5))
+            break;
+    }
+    if (done == std::size(calls))
+    {
+        BYTE code[] = {0xe8, 0, 0, 0, 0, 0x90};
+        const U32 offset = reinterpret_cast<U32>(traceMovieWait11) - reinterpret_cast<U32>(base) - waitSite - 5;
+        std::memcpy(code + 1, &offset, sizeof(offset));
+        if (writeMemory(base + waitSite, code, sizeof(code)))
+            return true;
+    }
+    while (done)
+    {
+        const auto &call = calls[--done];
+        write32(call.site + 1, call.target - call.site - 5);
+    }
+    return false;
 }
 
 using Create11 = decltype(&D3D11CreateDeviceAndSwapChain);
@@ -1204,19 +1503,136 @@ HRESULT WINAPI onPresent11(IDXGISwapChain *sc, UINT interval, UINT flags)
     auto f = original<Present11>(sc, 8);
     if (!f)
         return DXGI_ERROR_INVALID_CALL;
+    static thread_local MovieTrace11 rate;
+    const bool sample = nativeDesktopMode11 && rate.sample();
+    if (sample)
+    {
+        char msg[100];
+        std::snprintf(msg, sizeof(msg), "Present entry interval=%u flags=%x", interval, flags);
+        trace11(msg);
+    }
     if (flags & DXGI_PRESENT_TEST)
-        return f(sc, interval, flags);
+    {
+        const auto hr = f(sc, interval, flags);
+        if (sample)
+        {
+            char msg[100];
+            std::snprintf(msg, sizeof(msg), "Present test end HRESULT=%08lx", static_cast<unsigned long>(hr));
+            trace11(msg);
+        }
+        return hr;
+    }
     PresentGuard g;
+    if (sample)
+        trace11("Present pacing and focus tick returned");
     if (cfg.vsync != -1)
     {
         interval = cfg.vsync ? 1u : 0u;
         if (interval)
             flags &= ~0x200u;
     }
+    static std::atomic<bool> firstCall{false};
+    if (nativeDesktopMode11 && g.outer && !firstCall.exchange(true))
+        trace11("First Present begin");
+    if (sample)
+    {
+        char msg[100];
+        std::snprintf(msg, sizeof(msg), "Present native call interval=%u flags=%x", interval, flags);
+        trace11(msg);
+    }
     auto hr = f(sc, interval, flags);
+    if (sample)
+    {
+        char msg[100];
+        std::snprintf(msg, sizeof(msg), "Present native return HRESULT=%08lx", static_cast<unsigned long>(hr));
+        trace11(msg);
+    }
+    if (nativeDesktopMode11 && g.outer)
+    {
+        static std::atomic<bool> firstPresent{false}, firstFailure{false};
+        if (hr == S_OK && !firstPresent.exchange(true))
+        {
+            log("D3D11 desktop mode: first successful presentation");
+            trace11("First successful Present");
+        }
+        else if (FAILED(hr) && !firstFailure.exchange(true))
+        {
+            char msg[96];
+            std::snprintf(msg, sizeof(msg), "D3D11 desktop presentation failed: 0x%08lx", static_cast<unsigned long>(hr));
+            log(msg);
+            trace11(msg);
+        }
+    }
     g.record(hr);
-    if (g.outer && hr == S_OK && windowedOverride11())
-        queueWindow11(sc);
+    if (sample)
+        trace11("Present hook return");
+    return hr;
+}
+
+using Fullscreen11 = HRESULT(WINAPI *)(IDXGISwapChain *, BOOL, IDXGIOutput *);
+using ResizeBuffers11 = HRESULT(WINAPI *)(IDXGISwapChain *, UINT, UINT, UINT, DXGI_FORMAT, UINT);
+using ResizeTarget11 = HRESULT(WINAPI *)(IDXGISwapChain *, const DXGI_MODE_DESC *);
+using GetBuffer11 = HRESULT(WINAPI *)(IDXGISwapChain *, UINT, REFIID, void **);
+
+void traceResult11(const char *operation, HRESULT hr)
+{
+    char msg[128];
+    std::snprintf(msg, sizeof(msg), "%s end HRESULT=%08lx", operation, static_cast<unsigned long>(hr));
+    trace11(msg);
+}
+
+HRESULT WINAPI traceFullscreen11(IDXGISwapChain *sc, BOOL fullscreen, IDXGIOutput *output)
+{
+    auto f = original<Fullscreen11>(sc, 10);
+    if (!f)
+        return DXGI_ERROR_INVALID_CALL;
+    trace11(fullscreen ? "SetFullscreenState(TRUE) begin" : "SetFullscreenState(FALSE) begin");
+    const auto hr = f(sc, fullscreen, output);
+    traceResult11("SetFullscreenState", hr);
+    return hr;
+}
+
+HRESULT WINAPI traceResizeBuffers11(IDXGISwapChain *sc, UINT count, UINT w, UINT h, DXGI_FORMAT format, UINT flags)
+{
+    auto f = original<ResizeBuffers11>(sc, 13);
+    if (!f)
+        return DXGI_ERROR_INVALID_CALL;
+    char msg[128];
+    std::snprintf(msg, sizeof(msg), "ResizeBuffers begin count=%u %ux%u format=%u flags=%x", count, w, h,
+                  static_cast<UINT>(format), flags);
+    trace11(msg);
+    const auto hr = f(sc, count, w, h, format, flags);
+    traceResult11("ResizeBuffers", hr);
+    return hr;
+}
+
+HRESULT WINAPI traceResizeTarget11(IDXGISwapChain *sc, const DXGI_MODE_DESC *desc)
+{
+    auto f = original<ResizeTarget11>(sc, 14);
+    if (!f)
+        return DXGI_ERROR_INVALID_CALL;
+    char msg[128];
+    if (desc)
+    {
+        std::snprintf(msg, sizeof(msg), "ResizeTarget begin %ux%u refresh=%u/%u format=%u", desc->Width, desc->Height,
+                      desc->RefreshRate.Numerator, desc->RefreshRate.Denominator, static_cast<UINT>(desc->Format));
+        trace11(msg);
+    }
+    else
+        trace11("ResizeTarget begin null descriptor");
+    const auto hr = f(sc, desc);
+    traceResult11("ResizeTarget", hr);
+    return hr;
+}
+
+HRESULT WINAPI traceGetBuffer11(IDXGISwapChain *sc, UINT index, REFIID iid, void **out)
+{
+    auto f = original<GetBuffer11>(sc, 9);
+    if (!f)
+        return DXGI_ERROR_INVALID_CALL;
+    trace11("GetBuffer begin");
+    const auto hr = f(sc, index, iid, out);
+    traceResult11("GetBuffer", hr);
     return hr;
 }
 
@@ -1236,27 +1652,6 @@ HRESULT WINAPI onSampler11(ID3D11Device *device, const D3D11_SAMPLER_DESC *desc,
     return FAILED(hr) ? f(device, desc, out) : hr;
 }
 
-using Fullscreen11 = HRESULT(WINAPI *)(IDXGISwapChain *, BOOL, IDXGIOutput *);
-
-HRESULT WINAPI onFullscreen11(IDXGISwapChain *sc, BOOL fullscreen, IDXGIOutput *output)
-{
-    auto f = original<Fullscreen11>(sc, 10);
-    if (!f)
-        return DXGI_ERROR_INVALID_CALL;
-    if (!windowedOverride11() || !windowOwner11(gameWindow, sc))
-        return f(sc, fullscreen, output);
-    BOOL current = FALSE;
-    if (SUCCEEDED(sc->GetFullscreenState(&current, nullptr)) && !current)
-    {
-        syncWindowedState11(sc);
-        return S_OK;
-    }
-    auto hr = f(sc, FALSE, nullptr);
-    if (hr == S_OK)
-        syncWindowedState11(sc);
-    return hr;
-}
-
 HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE software, UINT flags,
                           const D3D_FEATURE_LEVEL *levels, UINT count, UINT sdk,
                           const DXGI_SWAP_CHAIN_DESC *desc, IDXGISwapChain **sc, ID3D11Device **device,
@@ -1268,18 +1663,23 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
         return real11(adapter, type, software, flags, levels, count, sdk, desc, sc, device, feature, context);
     auto d = *desc;
     bool changed = false;
-    const bool forceWindowed = windowedOverride11();
-    if (!forceWindowed && cfg.width && cfg.height)
+    if (!nativeDesktopMode11 && cfg.width && cfg.height)
     {
         d.BufferDesc.Width = cfg.width;
         d.BufferDesc.Height = cfg.height;
         changed = true;
     }
-    if (forceWindowed && !d.Windowed)
+    if (nativeDesktopMode11)
     {
+        if (!d.Windowed)
+            trace11("WARNING: native windowed descriptor was not set");
         d.Windowed = TRUE;
-        d.BufferDesc.RefreshRate = {0, 0};
-        changed = true;
+        log("D3D11 desktop mode: creating matching windowed swap chain");
+        char msg[160];
+        std::snprintf(msg, sizeof(msg), "CreateDeviceAndSwapChain begin nativeWindowed=%d %ux%u refresh=%u/%u flags=%x",
+                      desc->Windowed, d.BufferDesc.Width, d.BufferDesc.Height, d.BufferDesc.RefreshRate.Numerator,
+                      d.BufferDesc.RefreshRate.Denominator, d.Flags);
+        trace11(msg);
     }
     if (cfg.window == Window::Exclusive)
     {
@@ -1288,13 +1688,22 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
         changed = true;
     }
     auto mon = selectedMonitor(nearest(d.OutputWindow));
-    if (!d.Windowed && validRefresh(mon, d.BufferDesc.Width, d.BufferDesc.Height, cfg.refresh))
+    if (!nativeDesktopMode11 && !d.Windowed &&
+        validRefresh(mon, d.BufferDesc.Width, d.BufferDesc.Height, cfg.refresh))
     {
         d.BufferDesc.RefreshRate = {static_cast<UINT>(cfg.refresh), 1};
         changed = true;
     }
     HRESULT hr;
-    if (changed)
+    if (nativeDesktopMode11)
+    {
+        hr = real11(adapter, type, software, flags, levels, count, sdk, &d, sc, device, feature, context);
+        char msg[128];
+        std::snprintf(msg, sizeof(msg), "D3D11 desktop swap-chain creation returned 0x%08lx", static_cast<unsigned long>(hr));
+        log(msg);
+        trace11(msg);
+    }
+    else if (changed)
     {
         IDXGISwapChain *createdSwapChain{};
         ID3D11Device *createdDevice{};
@@ -1338,15 +1747,34 @@ HRESULT WINAPI onCreate11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE s
             p.BackBufferWidth = actual.BufferDesc.Width;
             p.BackBufferHeight = actual.BufferDesc.Height;
             setGameWindow(actual.OutputWindow);
-            if (forceWindowed && actual.Windowed && appliedWindow11.load() != actual.OutputWindow)
-                pendingWindow11.store(actual.OutputWindow);
             logMode("D3D11 swap chain", p);
+            if (nativeDesktopMode11)
+            {
+                char descMsg[128];
+                std::snprintf(descMsg, sizeof(descMsg), "Actual swap chain: %ux%u windowed=%d flags=%x",
+                              actual.BufferDesc.Width, actual.BufferDesc.Height, actual.Windowed, actual.Flags);
+                trace11(descMsg);
+                RECT client{};
+                if (GetClientRect(actual.OutputWindow, &client))
+                {
+                    char msg[128];
+                    std::snprintf(msg, sizeof(msg), "D3D11 desktop client: %ldx%ld",
+                                  client.right - client.left, client.bottom - client.top);
+                    log(msg);
+                    trace11(msg);
+                }
+            }
+        }
+        if (nativeDesktopMode11)
+        {
+            HOOK(*sc, 9, traceGetBuffer11);
+            HOOK(*sc, 10, traceFullscreen11);
+            HOOK(*sc, 13, traceResizeBuffers11);
+            HOOK(*sc, 14, traceResizeTarget11);
         }
         HOOK(*sc, 8, onPresent11);
         if (cfg.anisotropy && device && *device)
             HOOK(*device, 23, onSampler11);
-        if (forceWindowed && !HOOK(*sc, 10, onFullscreen11))
-            log("DXGI fullscreen hook failed");
         log("DXGI Present intercepted");
     }
     return hr;
@@ -1370,12 +1798,20 @@ void installGraphics3()
     }
     if (cfg.window == Window::Windowed || cfg.window == Window::Borderless)
     {
-        if (installWindowProc11())
-            log("DXGI deferred window mode enabled");
+        nativeDesktopMode11 = installNativeDesktopMode11();
+        if (nativeDesktopMode11)
+        {
+            log("D3D11 native desktop startup enabled");
+            trace11("Native desktop guards passed; windowed descriptor installed");
+            trace11(installMovieTrace11() ? "Native movie tracing installed" : "Native movie tracing guard mismatch");
+        }
         else
         {
             cfg.window = Window::Native;
-            log("DXGI window procedure guard mismatch; using native display mode");
+            cfg.width = cfg.height = 0;
+            cfg.refresh = 0;
+            log("D3D11 native desktop startup guard mismatch; using native display mode");
+            trace11("Native desktop guards failed; original mode retained");
         }
     }
     log("D3D11 factory interception installed");
@@ -1411,6 +1847,7 @@ extern "C" __declspec(dllexport) void __cdecl InfinityFixInitialize()
     {
         base = reinterpret_cast<BYTE *>(GetModuleHandleW(nullptr));
         readConfig();
+        resetLog();
         log("--- InfinityFix " INFINITYFIX_VERSION " startup ---");
 
         const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
@@ -1486,6 +1923,8 @@ extern "C" __declspec(dllexport) void __cdecl InfinityFixInitialize()
             if (f)
                 f();
         }
+        if (game3)
+            initializeTrace11(cfg.window == Window::Windowed || cfg.window == Window::Borderless);
         QualityOfLife::Initialize(ini, edition, log);
         skipStartupLogos(edition);
         extendModes(edition);
